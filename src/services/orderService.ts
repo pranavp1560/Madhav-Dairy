@@ -697,29 +697,95 @@ export const orderService = {
   },
 
   async confirmOrder(orderId: string, userId?: string, itemBatches?: Record<string, string>) {
-    // If specific or FIFO batch allocations are provided, update the order_items records
-    if (itemBatches && Object.keys(itemBatches).length > 0) {
-      for (const [key, batchId] of Object.entries(itemBatches)) {
-        if (batchId) {
-          // Attempt update by order_items primary key first
-          const { data: updatedRows } = await supabase
-            .from('order_items')
-            .update({ batch_id: batchId })
-            .eq('id', key)
-            .select('id');
+    // 1. Fetch line items for this order to perform strict verification
+    const { data: orderItems, error: oiErr } = await supabase
+      .from('order_items')
+      .select(`
+        id,
+        order_id,
+        product_sku_id,
+        quantity,
+        batch_id,
+        product_skus(
+          id,
+          product_id,
+          pack_size,
+          unit,
+          products(id, name)
+        )
+      `)
+      .eq('order_id', orderId);
 
-          // Fallback update by order_id + product_sku_id if key was skuId/productId
-          if (!updatedRows || updatedRows.length === 0) {
-            await supabase
-              .from('order_items')
-              .update({ batch_id: batchId })
-              .eq('order_id', orderId)
-              .eq('product_sku_id', key);
-          }
-        }
-      }
+    if (oiErr) throw oiErr;
+    if (!orderItems || orderItems.length === 0) {
+      throw new Error('Cannot confirm order: Order has no line items.');
     }
 
+    // 2. Strict Rule Validation: Every item must have an existing active batch with sufficient stock
+    for (const item of orderItems) {
+      const prodName = (item.product_skus as any)?.products?.name || 'Dairy Product';
+      let allocatedBatchId = itemBatches?.[item.id] || itemBatches?.[item.product_sku_id] || item.batch_id;
+
+      if (!allocatedBatchId) {
+        // Query active batches for this SKU or product
+        const { data: activeBatches } = await supabase
+          .from('batches')
+          .select('id, batch_number, status, batch_stock(quantity_on_hand, quantity_reserved)')
+          .eq('product_sku_id', item.product_sku_id)
+          .eq('status', 'active')
+          .order('production_date', { ascending: true });
+
+        if (!activeBatches || activeBatches.length === 0) {
+          throw new Error(`Cannot confirm order: No active batch exists for product "${prodName}". You must log a production batch before confirmation.`);
+        }
+
+        // Find earliest FIFO batch with sufficient stock
+        const validBatch = activeBatches.find((b: any) => {
+          const stock = b.batch_stock?.[0];
+          const available = Math.max(0, Number(stock?.quantity_on_hand || 0) - Number(stock?.quantity_reserved || 0));
+          return available >= Number(item.quantity);
+        });
+
+        if (!validBatch) {
+          const highestAvail = Math.max(...activeBatches.map((b: any) => {
+            const stock = b.batch_stock?.[0];
+            return Math.max(0, Number(stock?.quantity_on_hand || 0) - Number(stock?.quantity_reserved || 0));
+          }));
+          throw new Error(`Cannot confirm order: Insufficient stock for product "${prodName}". Ordered: ${item.quantity}, Max available in batch: ${highestAvail}.`);
+        }
+
+        allocatedBatchId = validBatch.id;
+      } else {
+        // Verify specifically chosen batch
+        const { data: batchRow } = await supabase
+          .from('batches')
+          .select('id, batch_number, status, batch_stock(quantity_on_hand, quantity_reserved)')
+          .eq('id', allocatedBatchId)
+          .maybeSingle();
+
+        if (!batchRow) {
+          throw new Error(`Cannot confirm order: Selected batch for "${prodName}" does not exist in inventory.`);
+        }
+
+        if (batchRow.status !== 'active') {
+          throw new Error(`Cannot confirm order: Batch #${batchRow.batch_number} for "${prodName}" is currently ${batchRow.status}. Only active batches can be confirmed.`);
+        }
+
+        const stock = (batchRow as any).batch_stock?.[0];
+        const available = Math.max(0, Number(stock?.quantity_on_hand || 0) - Number(stock?.quantity_reserved || 0));
+        if (available < Number(item.quantity)) {
+          throw new Error(`Cannot confirm order: Insufficient stock in Batch #${batchRow.batch_number} for "${prodName}". Ordered: ${item.quantity}, Available: ${available}.`);
+        }
+      }
+
+      // Assign the verified batch to the order item
+      await supabase
+        .from('order_items')
+        .update({ batch_id: allocatedBatchId })
+        .eq('id', item.id);
+    }
+
+    // 3. Confirm order in database
     const { data, error } = await supabase.rpc('bulk_confirm_orders', {
       p_order_ids: [orderId],
       p_user_id: userId || null,
@@ -756,12 +822,27 @@ export const orderService = {
   },
 
   async bulkConfirmOrders(orderIds: string[], userId?: string) {
-    const { data, error } = await supabase.rpc('bulk_confirm_orders', {
-      p_order_ids: orderIds,
-      p_user_id: userId || null,
-    });
-    if (error) throw error;
-    return data;
+    const confirmedIds: string[] = [];
+    const skippedDetails: { orderId: string; reason: string }[] = [];
+
+    for (const orderId of orderIds) {
+      try {
+        await this.confirmOrder(orderId, userId);
+        confirmedIds.push(orderId);
+      } catch (err: any) {
+        skippedDetails.push({
+          orderId,
+          reason: err.message || 'Validation failed',
+        });
+      }
+    }
+
+    return {
+      success: true,
+      confirmed_count: confirmedIds.length,
+      skipped_count: skippedDetails.length,
+      skipped_details: skippedDetails,
+    };
   },
 
   async bulkDispatchOrders(orderIds: string[], userId?: string) {

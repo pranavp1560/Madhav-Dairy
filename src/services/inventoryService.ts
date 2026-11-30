@@ -264,5 +264,53 @@ export const inventoryService = {
       status: 'active',
       notes: params.notes,
     };
+  },
+
+  async updateBatch(batchId: string, params: {
+    batchNumber?: string;
+    productionDate?: string;
+    expiryDate?: string;
+    producedQty?: number;
+    availableQty?: number;
+    status?: BatchStatus;
+    notes?: string;
+  }): Promise<void> {
+    const batchUpdates: Record<string, any> = {
+      updated_at: new Date().toISOString(),
+    };
+
+    if (params.batchNumber !== undefined) batchUpdates.batch_number = params.batchNumber.trim();
+    if (params.productionDate !== undefined) batchUpdates.production_date = params.productionDate;
+    if (params.expiryDate !== undefined) batchUpdates.expiry_date = params.expiryDate;
+    if (params.status !== undefined) batchUpdates.status = params.status;
+    if (params.notes !== undefined) batchUpdates.notes = params.notes.trim();
+    if (params.producedQty !== undefined) batchUpdates.produced_quantity = params.producedQty;
+
+    const { error: bErr } = await supabase
+      .from('batches')
+      .update(batchUpdates)
+      .eq('id', batchId);
+
+    if (bErr) throw bErr;
+
+    // If availableQty is adjusted, update batch_stock
+    if (params.availableQty !== undefined) {
+      const { data: stockRows } = await supabase
+        .from('batch_stock')
+        .select('location_id, quantity_reserved')
+        .eq('batch_id', batchId);
+
+      if (stockRows && stockRows.length > 0) {
+        const reserved = Number(stockRows[0].quantity_reserved || 0);
+        const newOnHand = Math.max(0, params.availableQty + reserved);
+        await supabase
+          .from('batch_stock')
+          .update({
+            quantity_on_hand: newOnHand,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('batch_id', batchId);
+      }
+    }
   }
 };

@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useDairy } from '../../context/DairyContext';
 import { StatusBadge } from '../ui/StatusBadge';
 import { Button } from '../ui/Button';
+import { Batch } from '../../types/dairy';
+import { EditBatchModal } from './EditBatchModal';
 import {
   Factory,
   Plus,
@@ -11,7 +13,8 @@ import {
   Calendar,
   Eye,
   CheckCircle2,
-  Clock
+  Clock,
+  Edit2
 } from 'lucide-react';
 
 interface ProductionViewProps {
@@ -28,6 +31,7 @@ export const ProductionView: React.FC<ProductionViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProduct, setSelectedProduct] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all');
+  const [editingBatch, setEditingBatch] = useState<Batch | null>(null);
 
   const filteredBatches = batches.filter(b => {
     const matchesSearch =
@@ -161,13 +165,23 @@ export const ProductionView: React.FC<ProductionViewProps> = ({
                     <StatusBadge status={b.status} size="sm" />
                   </td>
                   <td className="py-3 px-4 text-right">
-                    <button
-                      onClick={() => onSelectBatch(b.id)}
-                      className="px-2.5 py-1 rounded bg-slate-100 hover:bg-blue-50 hover:text-blue-600 text-slate-700 font-medium text-xs transition-colors inline-flex items-center gap-1"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>Trace</span>
-                    </button>
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        onClick={() => setEditingBatch(b)}
+                        className="px-2.5 py-1 rounded bg-slate-100 hover:bg-amber-50 hover:text-amber-700 text-slate-700 font-medium text-xs transition-colors inline-flex items-center gap-1"
+                        title="Edit Batch Details"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        onClick={() => onSelectBatch(b.id)}
+                        className="px-2.5 py-1 rounded bg-slate-100 hover:bg-blue-50 hover:text-blue-600 text-slate-700 font-medium text-xs transition-colors inline-flex items-center gap-1"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Trace</span>
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -175,6 +189,12 @@ export const ProductionView: React.FC<ProductionViewProps> = ({
           </table>
         </div>
       </div>
+
+      <EditBatchModal
+        isOpen={Boolean(editingBatch)}
+        onClose={() => setEditingBatch(null)}
+        batch={editingBatch}
+      />
     </div>
   );
 };

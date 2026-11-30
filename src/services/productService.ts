@@ -740,6 +740,7 @@ export const productService = {
     brand?: string;
     isActive?: boolean;
     baseUnit?: string;
+    shelfLifeDays?: number;
   }): Promise<void> {
     const updatePayload: Record<string, any> = {
       updated_at: new Date().toISOString(),
@@ -750,6 +751,7 @@ export const productService = {
     if (data.brand !== undefined) updatePayload.brand = data.brand.trim();
     if (data.isActive !== undefined) updatePayload.is_active = data.isActive;
     if (data.baseUnit !== undefined) updatePayload.base_unit = data.baseUnit;
+    if (data.shelfLifeDays !== undefined && data.shelfLifeDays > 0) updatePayload.shelf_life_days = data.shelfLifeDays;
 
     const { error } = await supabase
       .from('products')

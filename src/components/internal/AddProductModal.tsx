@@ -183,7 +183,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({ isOpen, onClos
 
           <div>
             <label className="block font-bold text-slate-700 mb-1">
-              Shelf Life (Days) <span className="text-red-500">*</span>
+              Expiry / Shelf Life (Days) <span className="text-red-500">*</span>
             </label>
             <input
               type="number"
@@ -193,6 +193,9 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({ isOpen, onClos
               onChange={e => setShelfLifeDays(parseInt(e.target.value) || 1)}
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
             />
+            <span className="text-[10px] text-slate-500 mt-0.5 block">
+              Days from production to auto-calculate batch expiry
+            </span>
           </div>
         </div>
 

@@ -23,6 +23,7 @@ export const EditProductModal: React.FC<EditProductModalProps> = ({
   const [brand, setBrand] = useState('Madhav Dairy');
   const [description, setDescription] = useState('');
   const [baseUnit, setBaseUnit] = useState('pack');
+  const [shelfLifeDays, setShelfLifeDays] = useState<number>(7);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,6 +36,7 @@ export const EditProductModal: React.FC<EditProductModalProps> = ({
       setBrand(product.brand || 'Madhav Dairy');
       setDescription(product.description || '');
       setBaseUnit(product.unit || 'pack');
+      setShelfLifeDays(product.shelfLifeDays || 7);
       setError(null);
     }
   }, [product, isOpen]);
@@ -49,6 +51,11 @@ export const EditProductModal: React.FC<EditProductModalProps> = ({
       return;
     }
 
+    if (!shelfLifeDays || shelfLifeDays < 1) {
+      setError('Expiry / Shelf life days must be at least 1 day');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       await updateParentProduct(product.id, {
@@ -57,6 +64,7 @@ export const EditProductModal: React.FC<EditProductModalProps> = ({
         brand: brand.trim(),
         description: description.trim(),
         baseUnit: baseUnit.trim(),
+        shelfLifeDays: Number(shelfLifeDays),
       });
       onClose();
     } catch (err: any) {
@@ -122,6 +130,36 @@ export const EditProductModal: React.FC<EditProductModalProps> = ({
                 value={brand}
                 onChange={e => setBrand(e.target.value)}
                 placeholder="Madhav Dairy"
+                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-600"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Expiry / Shelf Life (Days) <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="number"
+                min="1"
+                required
+                value={shelfLifeDays}
+                onChange={e => setShelfLifeDays(parseInt(e.target.value) || 1)}
+                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-600 font-mono-numbers"
+              />
+              <span className="text-[10px] text-slate-500 mt-0.5 block">
+                Days until expiration from batch production date
+              </span>
+            </div>
+
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Base Packaging Unit</label>
+              <input
+                type="text"
+                value={baseUnit}
+                onChange={e => setBaseUnit(e.target.value)}
+                placeholder="pack, pouch, bottle, box"
                 className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:border-blue-600"
               />
             </div>

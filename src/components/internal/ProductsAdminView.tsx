@@ -216,9 +216,13 @@ export const ProductsAdminView: React.FC = () => {
                           </div>
                           <div>
                             <span className="font-bold text-slate-900 block text-xs">{p.name}</span>
-                            <span className="text-[10px] text-slate-400 font-normal">
-                              Brand: {p.brand || 'Madhav Dairy'}
-                            </span>
+                            <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-normal">
+                              <span>Brand: {p.brand || 'Madhav Dairy'}</span>
+                              <span>•</span>
+                              <span className="text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded font-semibold border border-amber-200">
+                                {p.shelfLifeDays || 7} days expiry
+                              </span>
+                            </div>
                           </div>
                         </div>
                       </td>
@@ -371,6 +375,21 @@ export const ProductsAdminView: React.FC = () => {
                 <span className="text-[10px] text-slate-500 block uppercase">Child SKUs</span>
                 <span className="text-base font-bold text-blue-600 font-mono-numbers">
                   {(selectedProduct.skus || []).length} Variants
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="p-3 bg-white rounded-lg border border-slate-200">
+                <span className="text-[10px] text-slate-500 block uppercase">Expiry / Shelf Life</span>
+                <span className="text-sm font-bold text-amber-700 font-mono-numbers">
+                  {selectedProduct.shelfLifeDays || 7} Days
+                </span>
+              </div>
+              <div className="p-3 bg-white rounded-lg border border-slate-200">
+                <span className="text-[10px] text-slate-500 block uppercase">Base Unit</span>
+                <span className="text-sm font-semibold text-slate-700">
+                  {selectedProduct.unit || 'pack'}
                 </span>
               </div>
             </div>

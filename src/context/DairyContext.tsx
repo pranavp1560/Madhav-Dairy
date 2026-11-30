@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useMemo, useEffect, useCall
 import {
   Product,
   Batch,
+  BatchStatus,
   Retailer,
   DirectCustomer,
   Order,
@@ -232,6 +233,7 @@ interface DairyContextType {
     brand?: string;
     isActive?: boolean;
     baseUnit?: string;
+    shelfLifeDays?: number;
   }) => Promise<void>;
   toggleParentProductActive: (id: string, isActive: boolean) => Promise<void>;
   deleteParentProduct: (id: string) => Promise<void>;
@@ -315,6 +317,16 @@ interface DairyContextType {
     expiryDate: string;
     notes?: string;
   }) => Promise<Batch>;
+
+  updateProductionBatch: (batchId: string, data: {
+    batchNumber?: string;
+    productionDate?: string;
+    expiryDate?: string;
+    producedQty?: number;
+    availableQty?: number;
+    status?: BatchStatus;
+    notes?: string;
+  }) => Promise<void>;
 
   createInvoice: (data: {
     retailerId: string;
@@ -1249,6 +1261,28 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const updateProductionBatch = async (batchId: string, data: {
+    batchNumber?: string;
+    productionDate?: string;
+    expiryDate?: string;
+    producedQty?: number;
+    availableQty?: number;
+    status?: BatchStatus;
+    notes?: string;
+  }): Promise<void> => {
+    try {
+      await inventoryService.updateBatch(batchId, data);
+      const updatedBatches = await inventoryService.fetchBatches();
+      setBatches(updatedBatches);
+      const movs = await inventoryService.fetchStockMovements();
+      setStockMovements(movs);
+      addToast('Batch updated successfully!', 'success');
+    } catch (err: any) {
+      addToast(`Error updating batch: ${err.message}`, 'error');
+      throw err;
+    }
+  };
+
   // Create Invoice
   const createInvoice = async (data: {
     retailerId: string;
@@ -1860,6 +1894,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     brand?: string;
     isActive?: boolean;
     baseUnit?: string;
+    shelfLifeDays?: number;
   }) => {
     try {
       await productService.updateParentProduct(id, data);
@@ -2092,7 +2127,14 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const res = await orderService.bulkConfirmOrders(orderIds, currentUser?.id);
       const updatedOrders = await orderService.fetchOrders();
       setOrders(updatedOrders);
-      addToast(`${res.confirmed_count} order(s) confirmed!`, 'success');
+      if (res.skipped_count && res.skipped_count > 0) {
+        addToast(
+          `${res.confirmed_count} order(s) confirmed. ${res.skipped_count} order(s) blocked due to missing batch or insufficient stock.`,
+          res.confirmed_count > 0 ? 'warning' : 'error'
+        );
+      } else {
+        addToast(`${res.confirmed_count} order(s) confirmed with verified batch stock!`, 'success');
+      }
       return res;
     } catch (err: any) {
       addToast(`Failed to bulk confirm: ${err.message}`, 'error');
@@ -3017,6 +3059,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
         addProduct,
         createProductionBatch,
+        updateProductionBatch,
         createInvoice,
         recordPayment,
         recordCustomerPaymentWithAllocations,

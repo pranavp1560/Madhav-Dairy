@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useDairy } from '../../context/DairyContext';
 import { Modal } from '../common/Modal';
 import { StatusBadge } from '../common/StatusBadge';
+import { EditBatchModal } from './EditBatchModal';
 import {
   Layers,
   Calendar,
@@ -13,7 +14,8 @@ import {
   FileText,
   Store,
   CheckCircle2,
-  PackageCheck
+  PackageCheck,
+  Edit2
 } from 'lucide-react';
 
 interface BatchDetailModalProps {
@@ -23,6 +25,7 @@ interface BatchDetailModalProps {
 
 export const BatchDetailModal: React.FC<BatchDetailModalProps> = ({ batchId, onClose }) => {
   const { batches, stockMovements, invoices, retailers } = useDairy();
+  const [isEditing, setIsEditing] = useState(false);
 
   if (!batchId) return null;
 
@@ -62,25 +65,37 @@ export const BatchDetailModal: React.FC<BatchDetailModalProps> = ({ batchId, onC
               </p>
             </div>
 
-            <div className="text-right">
-              <span className="text-[10px] text-slate-500 uppercase font-bold block">
-                Expiry Status
-              </span>
-              <span
-                className={`text-xs font-bold px-2 py-1 rounded-md font-mono-numbers inline-flex items-center gap-1 ${
-                  daysLeft <= 3
-                    ? 'bg-red-100 text-red-800'
-                    : daysLeft <= 7
-                    ? 'bg-amber-100 text-amber-900'
-                    : 'bg-green-100 text-green-900'
-                }`}
+            <div className="flex items-center gap-3">
+              <div className="text-right">
+                <span className="text-[10px] text-slate-500 uppercase font-bold block">
+                  Expiry Status
+                </span>
+                <span
+                  className={`text-xs font-bold px-2 py-1 rounded-md font-mono-numbers inline-flex items-center gap-1 ${
+                    daysLeft <= 3
+                      ? 'bg-red-100 text-red-800'
+                      : daysLeft <= 7
+                      ? 'bg-amber-100 text-amber-900'
+                      : 'bg-green-100 text-green-900'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>{daysLeft > 0 ? `${daysLeft} days remaining` : 'Expired'}</span>
+                </span>
+                <p className="text-[10px] text-slate-500 mt-0.5">
+                  Expiry Date: <strong>{batch.expiryDate}</strong>
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsEditing(true)}
+                className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 font-bold text-xs transition-colors shadow-2xs flex items-center gap-1.5"
+                title="Edit batch date, status, stock & notes"
               >
-                <Clock className="w-3.5 h-3.5" />
-                <span>{daysLeft > 0 ? `${daysLeft} days remaining` : 'Expired'}</span>
-              </span>
-              <p className="text-[10px] text-slate-500 mt-0.5">
-                Expiry Date: <strong>{batch.expiryDate}</strong>
-              </p>
+                <Edit2 className="w-3.5 h-3.5 text-blue-600" />
+                <span>Edit Batch</span>
+              </button>
             </div>
           </div>
         </div>
@@ -251,6 +266,12 @@ export const BatchDetailModal: React.FC<BatchDetailModalProps> = ({ batchId, onC
           </div>
         </div>
       </div>
+
+      <EditBatchModal
+        isOpen={isEditing}
+        onClose={() => setIsEditing(false)}
+        batch={batch}
+      />
     </Modal>
   );
 };

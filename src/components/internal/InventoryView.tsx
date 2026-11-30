@@ -3,6 +3,8 @@ import { useDairy } from '../../context/DairyContext';
 import { StatusBadge } from '../ui/StatusBadge';
 import { RawMaterialsView } from './RawMaterialsView';
 import { StockMovementsView } from './StockMovementsView';
+import { Batch } from '../../types/dairy';
+import { EditBatchModal } from './EditBatchModal';
 import {
   Boxes,
   Package,
@@ -10,7 +12,8 @@ import {
   Search,
   ChevronDown,
   Layers,
-  AlertTriangle
+  AlertTriangle,
+  Edit2
 } from 'lucide-react';
 
 interface InventoryViewProps {
@@ -26,6 +29,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
   const [activeTab, setActiveTab] = useState<'finished' | 'raw' | 'movements'>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
+  const [editingBatch, setEditingBatch] = useState<Batch | null>(null);
 
   // Finished Goods Calculations
   const totalAvailableQty = batches.reduce((acc, b) => acc + b.availableQty, 0);
@@ -173,12 +177,22 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           />
                         </td>
                         <td className="py-3 px-4 text-right">
-                          <button
-                            onClick={() => onSelectBatch(b.id)}
-                            className="px-2.5 py-1 rounded bg-slate-100 hover:bg-blue-50 hover:text-blue-600 text-slate-700 font-medium text-xs transition-colors"
-                          >
-                            Trace Batch &rarr;
-                          </button>
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              onClick={() => setEditingBatch(b)}
+                              className="px-2 py-1 rounded bg-slate-100 hover:bg-amber-50 hover:text-amber-700 text-slate-700 font-medium text-xs transition-colors inline-flex items-center gap-1"
+                              title="Edit Batch"
+                            >
+                              <Edit2 className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              onClick={() => onSelectBatch(b.id)}
+                              className="px-2.5 py-1 rounded bg-slate-100 hover:bg-blue-50 hover:text-blue-600 text-slate-700 font-medium text-xs transition-colors"
+                            >
+                              Trace &rarr;
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -189,6 +203,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </div>
         </div>
       )}
+
+      <EditBatchModal
+        isOpen={Boolean(editingBatch)}
+        onClose={() => setEditingBatch(null)}
+        batch={editingBatch}
+      />
     </div>
   );
 };
