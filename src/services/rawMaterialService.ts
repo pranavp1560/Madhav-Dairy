@@ -181,4 +181,19 @@ export const rawMaterialService = {
     if (error) throw error;
     return true;
   },
+
+  async updateMinSafetyStock(materialId: string, minStockThreshold: number): Promise<void> {
+    if (minStockThreshold < 0 || Number.isNaN(minStockThreshold)) {
+      throw new Error('Minimum safety stock limit cannot be negative');
+    }
+    const { error } = await supabase
+      .from('raw_materials')
+      .update({
+        min_stock_threshold: minStockThreshold,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', materialId);
+
+    if (error) throw error;
+  },
 };

@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useDairy } from '../../context/DairyContext';
 import { Modal } from '../common/Modal';
-import { Layers, Calendar, Package, Sparkles, Check, Hash, AlertCircle } from 'lucide-react';
+import { Layers, Calendar, Package, Sparkles, Check, Hash, AlertCircle, Plus, Trash2, Boxes } from 'lucide-react';
 import { generateBatchNumber } from '../../utils/batchNumber';
 import { addShelfLifeDays, getTodayDateString, calculateDaysRemaining } from '../../utils/dateUtils';
 
@@ -10,8 +10,14 @@ interface CreateBatchModalProps {
   onClose: () => void;
 }
 
+interface RawMaterialUsageRow {
+  rowId: string;
+  materialId: string;
+  qty: number;
+}
+
 export const CreateBatchModal: React.FC<CreateBatchModalProps> = ({ isOpen, onClose }) => {
-  const { products, createProductionBatch, addToast } = useDairy();
+  const { products, rawMaterials, createProductionBatch } = useDairy();
 
   const [productId, setProductId] = useState<string>(products[0]?.id || '');
   const [skuId, setSkuId] = useState<string>('');
@@ -21,8 +27,22 @@ export const CreateBatchModal: React.FC<CreateBatchModalProps> = ({ isOpen, onCl
   const [isManualOverride, setIsManualOverride] = useState<boolean>(false);
   const [notes, setNotes] = useState<string>('');
   const [validationError, setValidationError] = useState<string>('');
+  const [rawMaterialRows, setRawMaterialRows] = useState<RawMaterialUsageRow[]>([]);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   const selectedProduct = products.find(p => p.id === productId) || products[0];
+
+  // Reset form state when modal opens
+  useEffect(() => {
+    if (isOpen) {
+      if (!productId && products[0]?.id) {
+        setProductId(products[0].id);
+      }
+      setRawMaterialRows([]);
+      setValidationError('');
+      setIsSubmitting(false);
+    }
+  }, [isOpen, products]);
 
   // Auto-sync SKU selection when product changes or on initial load
   useEffect(() => {
@@ -67,35 +87,111 @@ export const CreateBatchModal: React.FC<CreateBatchModalProps> = ({ isOpen, onCl
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  // Raw Material deduction helpers
+  const handleAddRawMaterialRow = () => {
+    const usedIds = new Set(rawMaterialRows.map(r => r.materialId));
+    const preferred =
+      rawMaterials.find(m => m.currentStock > 0 && !usedIds.has(m.id)) ||
+      rawMaterials.find(m => !usedIds.has(m.id)) ||
+      rawMaterials[0];
+    if (!preferred) return;
+
+    setRawMaterialRows(prev => [
+      ...prev,
+      {
+        rowId: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        materialId: preferred.id,
+        qty: 0,
+      },
+    ]);
+  };
+
+  const handleUpdateRawMaterialRow = (rowId: string, field: 'materialId' | 'qty', val: string | number) => {
+    setRawMaterialRows(prev =>
+      prev.map(row => (row.rowId === rowId ? { ...row, [field]: val } : row))
+    );
+  };
+
+  const handleRemoveRawMaterialRow = (rowId: string) => {
+    setRawMaterialRows(prev => prev.filter(row => row.rowId !== rowId));
+  };
+
+  // Aggregate usage by materialId to validate stock cleanly
+  const rawMaterialStockError = useMemo(() => {
+    const totals: Record<string, number> = {};
+    for (const row of rawMaterialRows) {
+      if (row.materialId && row.qty > 0) {
+        totals[row.materialId] = (totals[row.materialId] || 0) + Number(row.qty);
+      }
+    }
+    for (const [matId, totalQty] of Object.entries(totals)) {
+      const mat = rawMaterials.find(m => m.id === matId);
+      if (mat && totalQty > mat.currentStock) {
+        return `Insufficient "${mat.name}": Requested ${totalQty} ${mat.unit}, Available ${mat.currentStock} ${mat.unit}.`;
+      }
+    }
+    return '';
+  }, [rawMaterialRows, rawMaterials]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!productId || producedQty <= 0) return;
+    if (!productId || producedQty <= 0 || isSubmitting) return;
 
     if (expiryDate < productionDate) {
       setValidationError('Expiry date cannot be earlier than production date.');
       return;
     }
 
-    const auditNotes = isManualOverride
+    if (rawMaterialStockError) {
+      return;
+    }
+
+    const rawMaterialsUsed = rawMaterialRows
+      .filter(r => r.materialId && Number(r.qty) > 0)
+      .map(r => ({
+        materialId: r.materialId,
+        qty: Number(r.qty),
+      }));
+
+    const rmSummary = rawMaterialsUsed
+      .map(r => {
+        const mat = rawMaterials.find(m => m.id === r.materialId);
+        return mat ? `${mat.name}: ${r.qty} ${mat.unit}` : '';
+      })
+      .filter(Boolean)
+      .join(', ');
+
+    const baseNotes = isManualOverride
       ? `${notes ? `${notes} | ` : ''}[Quality Audit: Expiry manually adjusted to ${expiryDate}]`
       : notes || `Batch created in Plant 1. Quality verified standard fat/SNF specs.`;
 
-    createProductionBatch({
-      productId,
-      skuId: skuId || undefined,
-      producedQty,
-      productionDate,
-      expiryDate,
-      notes: auditNotes,
-    });
+    const auditNotes = rmSummary ? `${baseNotes} | Raw Materials Used: ${rmSummary}` : baseNotes;
 
-    onClose();
+    setIsSubmitting(true);
+    try {
+      await createProductionBatch({
+        productId,
+        skuId: skuId || undefined,
+        producedQty,
+        productionDate,
+        expiryDate,
+        notes: auditNotes,
+        rawMaterialsUsed,
+      });
+      onClose();
+    } catch {
+      // Toast is already displayed by DairyContext
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={() => {
+        if (!isSubmitting) onClose();
+      }}
       title="Create Production Batch"
       subtitle="Generates a traceable batch record linked to stock, invoices and expiry monitoring"
       maxWidth="xl"
@@ -248,6 +344,105 @@ export const CreateBatchModal: React.FC<CreateBatchModalProps> = ({ isOpen, onCl
           )}
         </div>
 
+        {/* Simple Raw Materials Used & Auto-Deduction */}
+        <div className="p-3.5 bg-amber-50/50 border border-amber-200 rounded-xl space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Boxes className="w-4 h-4 text-amber-700" />
+              <span className="font-bold text-slate-800">Raw Materials Used (Optional)</span>
+            </div>
+            {rawMaterials.length > 0 && (
+              <button
+                type="button"
+                onClick={handleAddRawMaterialRow}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] inline-flex items-center gap-1 transition-colors"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add Raw Material</span>
+              </button>
+            )}
+          </div>
+
+          {rawMaterialRows.length === 0 ? (
+            <p className="text-[11px] text-slate-500">
+              Click <strong>+ Add Raw Material</strong> to select ingredients used for this batch and automatically deduct them from raw material stock.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {rawMaterialRows.map(row => {
+                const mat = rawMaterials.find(m => m.id === row.materialId);
+                const avail = mat?.currentStock || 0;
+                const remaining = avail - Number(row.qty || 0);
+                const isOver = Number(row.qty || 0) > avail;
+
+                return (
+                  <div
+                    key={row.rowId}
+                    className="p-2.5 bg-white border border-amber-200 rounded-xl grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                  >
+                    <div className="sm:col-span-6">
+                      <select
+                        value={row.materialId}
+                        onChange={e => handleUpdateRawMaterialRow(row.rowId, 'materialId', e.target.value)}
+                        className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-900 focus:border-amber-500 focus:outline-none"
+                      >
+                        {rawMaterials.map(m => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} — Avail: {m.currentStock.toLocaleString()} {m.unit}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-3 flex items-center gap-1">
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        placeholder="Qty"
+                        value={row.qty || ''}
+                        onChange={e => handleUpdateRawMaterialRow(row.rowId, 'qty', parseFloat(e.target.value) || 0)}
+                        className={`w-full px-2.5 py-1.5 bg-slate-50 border rounded-lg text-xs font-mono-numbers font-bold focus:outline-none ${
+                          isOver ? 'border-red-500 text-red-700 bg-red-50/40' : 'border-slate-200 text-slate-900 focus:border-amber-500'
+                        }`}
+                      />
+                      <span className="text-[10px] font-semibold text-slate-500 shrink-0">
+                        {mat?.unit || ''}
+                      </span>
+                    </div>
+
+                    <div className="sm:col-span-2 text-right font-mono-numbers text-[10px]">
+                      {mat && (
+                        <span className={isOver ? 'text-red-600 font-bold' : 'text-emerald-700 font-semibold'}>
+                          {isOver ? `Short: ${Math.abs(remaining).toLocaleString()}` : `Left: ${remaining.toLocaleString()}`}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="sm:col-span-1 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveRawMaterialRow(row.rowId)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                        title="Remove material"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {rawMaterialStockError && (
+                <p className="text-[11px] text-red-600 font-bold flex items-center gap-1 pt-0.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{rawMaterialStockError}</span>
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Batch Notes */}
         <div>
           <label className="block font-bold text-slate-700 mb-1">
@@ -295,18 +490,19 @@ export const CreateBatchModal: React.FC<CreateBatchModalProps> = ({ isOpen, onCl
         <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
-            className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 bg-slate-100 rounded-xl"
+            className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 bg-slate-100 rounded-xl disabled:opacity-50"
           >
             Cancel
           </button>
           <button
             type="submit"
-            disabled={products.length === 0 || Boolean(validationError)}
+            disabled={isSubmitting || products.length === 0 || Boolean(validationError) || Boolean(rawMaterialStockError)}
             className="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl shadow-xs flex items-center gap-1.5"
           >
             <Check className="w-4 h-4" />
-            <span>Create Batch</span>
+            <span>{isSubmitting ? 'Creating Batch...' : 'Create Batch'}</span>
           </button>
         </div>
       </form>

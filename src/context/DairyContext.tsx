@@ -316,6 +316,7 @@ interface DairyContextType {
     productionDate: string;
     expiryDate: string;
     notes?: string;
+    rawMaterialsUsed?: { materialId: string; qty: number }[];
   }) => Promise<Batch>;
 
   updateProductionBatch: (batchId: string, data: {
@@ -447,6 +448,7 @@ interface DairyContextType {
     reference?: string;
     notes?: string;
   }) => Promise<boolean>;
+  updateRawMaterialSafetyStock: (materialId: string, minStockThreshold: number) => Promise<void>;
 
   updateUserStatus: (userId: string, status: 'active' | 'inactive' | 'invited') => Promise<void>;
   updateUserRole: (userId: string, role: InternalRole) => Promise<void>;
@@ -1245,15 +1247,60 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     productionDate: string;
     expiryDate: string;
     notes?: string;
+    rawMaterialsUsed?: { materialId: string; qty: number }[];
   }): Promise<Batch> => {
     try {
+      const validRawUsage = (data.rawMaterialsUsed || []).filter(r => r.materialId && r.qty > 0);
+
+      // Pre-validate sufficient raw material stock before creating the batch
+      if (validRawUsage.length > 0) {
+        const totalsByMaterial: Record<string, number> = {};
+        for (const item of validRawUsage) {
+          totalsByMaterial[item.materialId] = (totalsByMaterial[item.materialId] || 0) + item.qty;
+        }
+        for (const [matId, totalUsed] of Object.entries(totalsByMaterial)) {
+          const mat = rawMaterials.find(m => m.id === matId);
+          if (!mat) {
+            throw new Error('Selected raw material was not found.');
+          }
+          if (totalUsed > mat.currentStock) {
+            throw new Error(
+              `Insufficient raw material stock for "${mat.name}": Requested ${totalUsed} ${mat.unit}, Available ${mat.currentStock} ${mat.unit}.`
+            );
+          }
+        }
+      }
+
       const newBatch = await inventoryService.createBatch(data);
       setBatches(prev => [newBatch, ...prev]);
+
+      // Deduct used raw materials from stock
+      if (validRawUsage.length > 0) {
+        for (const item of validRawUsage) {
+          await rawMaterialService.recordRawMaterialUsage(
+            item.materialId,
+            item.qty,
+            `Batch ${newBatch.batchNumber}`,
+            `Consumed for ${newBatch.productName} (${data.producedQty} units)`
+          );
+        }
+        const [rms, rmMovs] = await Promise.all([
+          rawMaterialService.fetchRawMaterials(),
+          rawMaterialService.fetchRawMaterialMovements(),
+        ]);
+        setRawMaterials(rms);
+        setRawMaterialMovements(rmMovs);
+      }
 
       const movs = await inventoryService.fetchStockMovements();
       setStockMovements(movs);
 
-      addToast(`Batch ${newBatch.batchNumber} created with ${data.producedQty} units!`, 'success');
+      addToast(
+        validRawUsage.length > 0
+          ? `Batch ${newBatch.batchNumber} created (${data.producedQty} units) and raw materials deducted!`
+          : `Batch ${newBatch.batchNumber} created with ${data.producedQty} units!`,
+        'success'
+      );
       return newBatch;
     } catch (err: any) {
       addToast(`Error creating batch: ${err.message}`, 'error');
@@ -1605,10 +1652,13 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const shouldRecordExpense = data.recordAsExpense !== false && amountToRecord > 0;
 
       if (shouldRecordExpense) {
+        const ratePerUnit = data.costPerUnit && data.costPerUnit > 0
+          ? data.costPerUnit
+          : (data.qty > 0 ? Math.round((amountToRecord / data.qty) * 100) / 100 : 0);
         try {
           const exp = await expenseService.addExpense({
             category: 'Raw Material',
-            description: `Raw Material Purchase - ${matName} (${data.qty} ${matUnit})`,
+            description: `${matName} - ₹${ratePerUnit}/${matUnit}`,
             amount: amountToRecord,
             paymentMethod: data.paymentMethod || 'upi',
             paidTo: data.supplier || 'Raw Material Supplier',
@@ -1617,6 +1667,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setExpenses(prev => [exp, ...prev]);
         } catch (expErr: any) {
           console.warn('Auto expense recording failed for raw material purchase:', expErr);
+          addToast(`Stock added, but failed to record expense: ${expErr.message}`, 'warning');
         }
       }
     } catch (err: any) {
@@ -1651,6 +1702,18 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch (err: any) {
       addToast(`Error recording consumption: ${err.message}`, 'error');
       return false;
+    }
+  };
+
+  const updateRawMaterialSafetyStock = async (materialId: string, minStockThreshold: number) => {
+    try {
+      await rawMaterialService.updateMinSafetyStock(materialId, minStockThreshold);
+      const rms = await rawMaterialService.fetchRawMaterials();
+      setRawMaterials(rms);
+      addToast('Minimum safety stock limit updated!', 'success');
+    } catch (err: any) {
+      addToast(`Failed to update safety stock: ${err.message}`, 'error');
+      throw err;
     }
   };
 
@@ -3079,6 +3142,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         addRawMaterialStock,
         addRawMaterialPurchase,
         recordRawMaterialUsage,
+        updateRawMaterialSafetyStock,
         updateUserStatus,
         updateUserRole,
         updateEmployee,

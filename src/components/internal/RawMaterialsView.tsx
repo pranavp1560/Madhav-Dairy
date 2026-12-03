@@ -23,11 +23,14 @@ import {
   Clock,
   Layers,
   Sparkles,
-  Info
+  Info,
+  Edit2,
+  Check,
+  X
 } from 'lucide-react';
 
 export const RawMaterialsView: React.FC = () => {
-  const { rawMaterials, rawMaterialMovements, addRawMaterialPurchase, recordRawMaterialUsage } = useDairy();
+  const { rawMaterials, rawMaterialMovements, addRawMaterialPurchase, recordRawMaterialUsage, updateRawMaterialSafetyStock } = useDairy();
 
   // Navigation tab
   const [activeTab, setActiveTab] = useState<'inventory' | 'purchases' | 'usage'>('inventory');
@@ -63,6 +66,28 @@ export const RawMaterialsView: React.FC = () => {
   const [usageNotes, setUsageNotes] = useState('');
   const [usageError, setUsageError] = useState('');
 
+  // --- Inline Min Safety Stock Edit State ---
+  const [editingSafetyId, setEditingSafetyId] = useState<string | null>(null);
+  const [editingSafetyVal, setEditingSafetyVal] = useState<string>('');
+  const [isSavingSafety, setIsSavingSafety] = useState<boolean>(false);
+
+  const startEditingSafety = (mat: RawMaterial) => {
+    setEditingSafetyId(mat.id);
+    setEditingSafetyVal(String(mat.minStockThreshold));
+  };
+
+  const handleSaveSafetyStock = async (materialId: string) => {
+    const val = Number(editingSafetyVal);
+    if (Number.isNaN(val) || val < 0) return;
+    setIsSavingSafety(true);
+    try {
+      await updateRawMaterialSafetyStock(materialId, val);
+      setEditingSafetyId(null);
+    } finally {
+      setIsSavingSafety(false);
+    }
+  };
+
   // Summary counts
   const totalCount = rawMaterials.length;
   const lowStockCount = rawMaterials.filter(m => m.status === 'low_stock').length;
@@ -73,14 +98,17 @@ export const RawMaterialsView: React.FC = () => {
 
   const filteredMaterials = rawMaterials.filter(m => {
     const matchesSearch = m.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          m.supplier.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           (m.nameMr && m.nameMr.includes(searchQuery));
     const matchesCategory = categoryFilter === 'All' || m.category === categoryFilter;
     return matchesSearch && matchesCategory;
   });
 
-  const materialMovements = selectedMaterial
-    ? rawMaterialMovements.filter(mov => mov.materialId === selectedMaterial.id)
+  const activeSelectedMaterial = selectedMaterial
+    ? (rawMaterials.find(m => m.id === selectedMaterial.id) || selectedMaterial)
+    : null;
+
+  const materialMovements = activeSelectedMaterial
+    ? rawMaterialMovements.filter(mov => mov.materialId === activeSelectedMaterial.id)
     : [];
 
   const purchaseMovements = rawMaterialMovements.filter(mov => mov.type === 'purchase');
@@ -326,7 +354,7 @@ export const RawMaterialsView: React.FC = () => {
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Search raw material or supplier..."
+                placeholder="Search raw material..."
                 className="w-full text-xs pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-600 focus:bg-white text-slate-900 transition-colors"
               />
             </div>
@@ -356,8 +384,6 @@ export const RawMaterialsView: React.FC = () => {
                     <th className="py-3 px-3">Category</th>
                     <th className="py-3 px-3 text-right">Current Available Stock</th>
                     <th className="py-3 px-3 text-right">Min Safety Stock</th>
-                    <th className="py-3 px-3 text-right">Est. Cost / Unit</th>
-                    <th className="py-3 px-3">Primary Supplier</th>
                     <th className="py-3 px-3">Status</th>
                     <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
@@ -387,14 +413,61 @@ export const RawMaterialsView: React.FC = () => {
                         </span>{' '}
                         <span className="text-[11px] text-slate-500 font-medium">{m.unit}</span>
                       </td>
-                      <td className="py-3 px-3 text-right font-mono-numbers text-slate-500">
-                        {m.minStockThreshold.toLocaleString()} {m.unit}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono-numbers font-medium text-slate-800">
-                        ₹{m.costPerUnit}
-                      </td>
-                      <td className="py-3 px-3 text-slate-600 truncate max-w-[140px]" title={m.supplier}>
-                        {m.supplier}
+                      <td className="py-3 px-3 text-right font-mono-numbers text-slate-600">
+                        {editingSafetyId === m.id ? (
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <input
+                              type="number"
+                              min={0}
+                              step="any"
+                              value={editingSafetyVal}
+                              onChange={e => setEditingSafetyVal(e.target.value)}
+                              onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleSaveSafetyStock(m.id);
+                                } else if (e.key === 'Escape') {
+                                  setEditingSafetyId(null);
+                                }
+                              }}
+                              autoFocus
+                              className="w-20 px-2 py-1 text-right bg-white border border-blue-500 rounded-md text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                            />
+                            <span className="text-[10px] text-slate-400">{m.unit}</span>
+                            <button
+                              type="button"
+                              disabled={isSavingSafety}
+                              onClick={() => handleSaveSafetyStock(m.id)}
+                              className="p-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
+                              title="Save safety stock limit"
+                            >
+                              <Check className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSavingSafety}
+                              onClick={() => setEditingSafetyId(null)}
+                              className="p-1 rounded bg-slate-200 hover:bg-slate-300 text-slate-700 transition-colors"
+                              title="Cancel"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center justify-end gap-1.5 group">
+                            <span className="font-semibold text-slate-700">
+                              {m.minStockThreshold.toLocaleString()} {m.unit}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => startEditingSafety(m)}
+                              className="p-1 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                              title="Edit minimum safety stock limit"
+                            >
+                              <Edit2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-3">
                         <StatusBadge
@@ -1020,35 +1093,81 @@ export const RawMaterialsView: React.FC = () => {
       {/* DRAWER: DETAILED STOCK LEDGER FOR SELECTED MATERIAL      */}
       {/* ======================================================== */}
       <Drawer
-        isOpen={Boolean(selectedMaterial)}
+        isOpen={Boolean(activeSelectedMaterial)}
         onClose={() => setSelectedMaterial(null)}
-        title={selectedMaterial ? `${selectedMaterial.name} — Full Stock Ledger` : 'Stock Ledger'}
-        subtitle={selectedMaterial ? `Current Balance: ${selectedMaterial.currentStock.toLocaleString()} ${selectedMaterial.unit} • Minimum: ${selectedMaterial.minStockThreshold} ${selectedMaterial.unit}` : ''}
+        title={activeSelectedMaterial ? `${activeSelectedMaterial.name} — Full Stock Ledger` : 'Stock Ledger'}
+        subtitle={activeSelectedMaterial ? `Current Balance: ${activeSelectedMaterial.currentStock.toLocaleString()} ${activeSelectedMaterial.unit} • Minimum: ${activeSelectedMaterial.minStockThreshold} ${activeSelectedMaterial.unit}` : ''}
         width="lg"
       >
-        {selectedMaterial && (
+        {activeSelectedMaterial && (
           <div className="space-y-4 text-xs">
             {/* Summary details */}
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-2">
               <div>
                 <span className="text-slate-500 block text-[10px]">Material</span>
-                <span className="font-bold text-slate-900">{selectedMaterial.name}</span>
+                <span className="font-bold text-slate-900">{activeSelectedMaterial.name}</span>
               </div>
               <div>
                 <span className="text-slate-500 block text-[10px]">Category</span>
-                <span className="font-bold text-slate-900">{selectedMaterial.category}</span>
+                <span className="font-bold text-slate-900">{activeSelectedMaterial.category}</span>
               </div>
               <div>
                 <span className="text-slate-500 block text-[10px]">Current Stock</span>
                 <span className="font-extrabold text-blue-700 font-mono-numbers">
-                  {selectedMaterial.currentStock.toLocaleString()} {selectedMaterial.unit}
+                  {activeSelectedMaterial.currentStock.toLocaleString()} {activeSelectedMaterial.unit}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 block text-[10px]">Est. Cost / Unit</span>
-                <span className="font-bold text-slate-900 font-mono-numbers">₹{selectedMaterial.costPerUnit}</span>
+                <span className="text-slate-500 block text-[10px]">Min Safety Stock</span>
+                <div className="flex items-center gap-1">
+                  <span className="font-bold text-slate-900 font-mono-numbers">
+                    {activeSelectedMaterial.minStockThreshold.toLocaleString()} {activeSelectedMaterial.unit}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => startEditingSafety(activeSelectedMaterial)}
+                    className="p-0.5 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                    title="Edit minimum safety stock limit"
+                  >
+                    <Edit2 className="w-3 h-3" />
+                  </button>
+                </div>
               </div>
             </div>
+
+            {editingSafetyId === activeSelectedMaterial.id && (
+              <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-xl flex items-center justify-between gap-2">
+                <span className="font-bold text-blue-900">Edit Min Safety Stock ({activeSelectedMaterial.unit}):</span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={editingSafetyVal}
+                    onChange={e => setEditingSafetyVal(e.target.value)}
+                    className="w-24 px-2 py-1 bg-white border border-blue-400 rounded-lg text-xs font-bold font-mono-numbers text-slate-900 focus:outline-none"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    disabled={isSavingSafety}
+                    onClick={() => handleSaveSafetyStock(activeSelectedMaterial.id)}
+                  >
+                    Save
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={isSavingSafety}
+                    onClick={() => setEditingSafetyId(null)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
 
             <div className="flex items-center justify-between pt-2">
               <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
@@ -1057,7 +1176,7 @@ export const RawMaterialsView: React.FC = () => {
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => {
-                    openPurchaseModal(selectedMaterial.id);
+                    openPurchaseModal(activeSelectedMaterial.id);
                   }}
                   className="px-2 py-1 rounded bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold text-[10px]"
                 >
@@ -1065,7 +1184,7 @@ export const RawMaterialsView: React.FC = () => {
                 </button>
                 <button
                   onClick={() => {
-                    openUsageModal(selectedMaterial.id);
+                    openUsageModal(activeSelectedMaterial.id);
                   }}
                   className="px-2 py-1 rounded bg-amber-50 text-amber-800 hover:bg-amber-100 font-bold text-[10px]"
                 >
