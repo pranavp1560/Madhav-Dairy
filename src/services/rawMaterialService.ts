@@ -58,25 +58,103 @@ export const rawMaterialService = {
     });
   },
 
+  async resolveCategoryId(orgId: string, categoryName?: string): Promise<{ id: string; name: string }> {
+    const cleanCat = (categoryName || 'Dairy Inward').trim();
+
+    // 1. Try exact/case-insensitive match in organization
+    const { data: existing } = await supabase
+      .from('raw_material_categories')
+      .select('id, name')
+      .eq('organization_id', orgId)
+      .ilike('name', cleanCat)
+      .limit(1)
+      .maybeSingle();
+
+    if (existing?.id) return { id: existing.id, name: existing.name };
+
+    // 2. Create category if it doesn't exist yet
+    const { data: createdCat, error: catErr } = await supabase
+      .from('raw_material_categories')
+      .insert({
+        organization_id: orgId,
+        name: cleanCat,
+        is_active: true,
+      })
+      .select('id, name')
+      .single();
+
+    if (!catErr && createdCat?.id) {
+      return { id: createdCat.id, name: createdCat.name };
+    }
+
+    // 3. Fallback to any active category in org
+    const { data: fallback } = await supabase
+      .from('raw_material_categories')
+      .select('id, name')
+      .eq('organization_id', orgId)
+      .limit(1)
+      .maybeSingle();
+
+    if (fallback?.id) return { id: fallback.id, name: fallback.name };
+
+    throw new Error('Unable to resolve raw material category');
+  },
+
   async createRawMaterial(data: {
     name: string;
     category?: string;
     unit?: string;
     costPerUnit?: number;
+    minStockThreshold?: number;
     supplier?: string;
   }): Promise<RawMaterial> {
+    const cleanName = data.name.trim();
+    if (!cleanName) throw new Error('Material name is required');
+
     const orgId = await getEffectiveOrgId();
+    const resolvedCat = await this.resolveCategoryId(orgId, data.category);
+
+    // Prevent duplicate name in same org
+    const { data: dupCheck } = await supabase
+      .from('raw_materials')
+      .select('id, name, name_mr, unit, min_stock_threshold, cost_per_unit, raw_material_categories(name)')
+      .eq('organization_id', orgId)
+      .ilike('name', cleanName)
+      .limit(1)
+      .maybeSingle();
+
+    if (dupCheck?.id) {
+      return {
+        id: dupCheck.id,
+        name: dupCheck.name,
+        nameMr: dupCheck.name_mr,
+        category: (dupCheck as any).raw_material_categories?.name || resolvedCat.name,
+        unit: dupCheck.unit,
+        currentStock: 0,
+        minStockThreshold: Number(dupCheck.min_stock_threshold || 50),
+        costPerUnit: Number(dupCheck.cost_per_unit || 0),
+        supplier: data.supplier || 'Local Supplier',
+        status: 'out_of_stock',
+        lastRestockedDate: new Date().toISOString().split('T')[0],
+      };
+    }
+
+    const prefix = cleanName.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || 'MAT';
+    const materialCode = `RM-${prefix}-${Math.floor(100 + Math.random() * 900)}-${Date.now().toString().slice(-3)}`;
+
     const { data: created, error } = await supabase
       .from('raw_materials')
       .insert({
         organization_id: orgId,
-        name: data.name,
-        category: data.category || 'Raw Milk & Cream',
+        category_id: resolvedCat.id,
+        material_code: materialCode,
+        name: cleanName,
         unit: data.unit || 'Litres',
-        cost_per_unit: data.costPerUnit || 0,
-        min_stock_threshold: 50,
+        cost_per_unit: Number(data.costPerUnit || 0),
+        min_stock_threshold: data.minStockThreshold !== undefined ? Number(data.minStockThreshold) : 50,
+        is_active: true,
       })
-      .select()
+      .select('id, name, name_mr, unit, min_stock_threshold, cost_per_unit, raw_material_categories(name)')
       .single();
 
     if (error) throw error;
@@ -84,12 +162,12 @@ export const rawMaterialService = {
       id: created.id,
       name: created.name,
       nameMr: created.name_mr,
-      category: created.category,
+      category: (created as any).raw_material_categories?.name || resolvedCat.name,
       unit: created.unit,
       currentStock: 0,
-      minStockThreshold: Number(created.min_stock_threshold || 50),
+      minStockThreshold: Number(created.min_stock_threshold || 0),
       costPerUnit: Number(created.cost_per_unit || 0),
-      supplier: data.supplier || 'Supplier',
+      supplier: data.supplier || 'Local Supplier',
       status: 'out_of_stock',
       lastRestockedDate: new Date().toISOString().split('T')[0],
     };

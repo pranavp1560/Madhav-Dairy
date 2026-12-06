@@ -125,8 +125,12 @@ export interface BatchItem {
 export interface Batch {
   id: string;
   batchNumber: string; // e.g. "A1092026"
+  productionRunId?: string;
+  runNumber?: string;
   productId: string;
   skuId?: string;
+  variantName?: string;
+  packSize?: string;
   productName: string;
   unit: string;
   productionDate: string; // YYYY-MM-DD

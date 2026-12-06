@@ -47,6 +47,7 @@ export const RawMaterialsView: React.FC = () => {
   const [newMaterialName, setNewMaterialName] = useState('');
   const [newMaterialCategory, setNewMaterialCategory] = useState('Dairy Inward');
   const [newMaterialUnit, setNewMaterialUnit] = useState('Litres');
+  const [newMaterialMinSafety, setNewMaterialMinSafety] = useState<number>(50);
   const [purchaseQty, setPurchaseQty] = useState<number>(100);
   const [purchaseCost, setPurchaseCost] = useState<number>(36);
   const [purchaseAmount, setPurchaseAmount] = useState<number>(3600);
@@ -56,6 +57,8 @@ export const RawMaterialsView: React.FC = () => {
   const [purchaseSupplier, setPurchaseSupplier] = useState('');
   const [purchaseRef, setPurchaseRef] = useState('');
   const [purchaseNotes, setPurchaseNotes] = useState('');
+  const [isPurchaseSubmitting, setIsPurchaseSubmitting] = useState(false);
+  const [purchaseError, setPurchaseError] = useState('');
 
   // --- Usage Modal State ---
   const [isUsageModalOpen, setIsUsageModalOpen] = useState(false);
@@ -134,6 +137,8 @@ export const RawMaterialsView: React.FC = () => {
     setRecordAsExpense(true);
     setPurchaseRef(`PO-2026-${Math.floor(100 + Math.random() * 900)}`);
     setPurchaseNotes('');
+    setNewMaterialMinSafety(50);
+    setPurchaseError('');
     setIsPurchaseModalOpen(true);
   };
 
@@ -151,42 +156,52 @@ export const RawMaterialsView: React.FC = () => {
   };
 
   // Handle Purchase Submit
-  const handlePurchaseSubmit = (e: React.FormEvent) => {
+  const handlePurchaseSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPurchaseSubmitting) return;
+    setPurchaseError('');
     const effectiveTotal = isManualAmount ? Number(purchaseAmount) : Number(purchaseQty * purchaseCost);
 
-    if (isNewMaterialMode) {
-      if (!newMaterialName.trim() || purchaseQty <= 0) return;
-      addRawMaterialPurchase({
-        newMaterialName: newMaterialName.trim(),
-        category: newMaterialCategory,
-        unit: newMaterialUnit,
-        qty: Number(purchaseQty),
-        costPerUnit: Number(purchaseCost),
-        totalAmount: effectiveTotal,
-        paymentMethod: purchasePaymentMode,
-        recordAsExpense,
-        supplier: purchaseSupplier.trim() || 'General Supplier',
-        reference: purchaseRef || `PO-2026-${Math.floor(100 + Math.random() * 900)}`,
-        notes: purchaseNotes,
-      });
-    } else {
-      if (!purchaseMaterialId || purchaseQty <= 0) return;
-      addRawMaterialPurchase({
-        materialId: purchaseMaterialId,
-        qty: Number(purchaseQty),
-        costPerUnit: Number(purchaseCost),
-        totalAmount: effectiveTotal,
-        paymentMethod: purchasePaymentMode,
-        recordAsExpense,
-        supplier: purchaseSupplier.trim(),
-        reference: purchaseRef || `PO-2026-${Math.floor(100 + Math.random() * 900)}`,
-        notes: purchaseNotes,
-      });
+    setIsPurchaseSubmitting(true);
+    try {
+      if (isNewMaterialMode) {
+        if (!newMaterialName.trim() || purchaseQty <= 0) return;
+        await addRawMaterialPurchase({
+          newMaterialName: newMaterialName.trim(),
+          category: newMaterialCategory,
+          unit: newMaterialUnit,
+          qty: Number(purchaseQty),
+          costPerUnit: Number(purchaseCost),
+          minStockThreshold: Number(newMaterialMinSafety) >= 0 ? Number(newMaterialMinSafety) : 50,
+          totalAmount: effectiveTotal,
+          paymentMethod: purchasePaymentMode,
+          recordAsExpense,
+          supplier: purchaseSupplier.trim() || 'General Supplier',
+          reference: purchaseRef || `PO-2026-${Math.floor(100 + Math.random() * 900)}`,
+          notes: purchaseNotes,
+        });
+      } else {
+        if (!purchaseMaterialId || purchaseQty <= 0) return;
+        await addRawMaterialPurchase({
+          materialId: purchaseMaterialId,
+          qty: Number(purchaseQty),
+          costPerUnit: Number(purchaseCost),
+          totalAmount: effectiveTotal,
+          paymentMethod: purchasePaymentMode,
+          recordAsExpense,
+          supplier: purchaseSupplier.trim(),
+          reference: purchaseRef || `PO-2026-${Math.floor(100 + Math.random() * 900)}`,
+          notes: purchaseNotes,
+        });
+      }
+      setIsPurchaseModalOpen(false);
+      setIsNewMaterialMode(false);
+      setNewMaterialName('');
+    } catch (err: any) {
+      setPurchaseError(err.message || 'Failed to save raw material purchase.');
+    } finally {
+      setIsPurchaseSubmitting(false);
     }
-    setIsPurchaseModalOpen(false);
-    setIsNewMaterialMode(false);
-    setNewMaterialName('');
   };
 
   // Handle Usage Submit
@@ -727,19 +742,34 @@ export const RawMaterialsView: React.FC = () => {
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Category</label>
-                  <select
-                    value={newMaterialCategory}
-                    onChange={e => setNewMaterialCategory(e.target.value)}
-                    className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 focus:ring-2 focus:ring-blue-100 focus:border-blue-600 focus:outline-none"
-                  >
-                    <option value="Dairy Inward">Dairy Inward</option>
-                    <option value="Sweeteners">Sweeteners</option>
-                    <option value="Spices & Flavours">Spices & Flavours</option>
-                    <option value="Packaging">Packaging</option>
-                    <option value="Culture & Additives">Culture & Additives</option>
-                  </select>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">Category</label>
+                    <select
+                      value={newMaterialCategory}
+                      onChange={e => setNewMaterialCategory(e.target.value)}
+                      className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 focus:ring-2 focus:ring-blue-100 focus:border-blue-600 focus:outline-none"
+                    >
+                      <option value="Dairy Inward">Dairy Inward</option>
+                      <option value="Sweeteners">Sweeteners</option>
+                      <option value="Spices">Spices</option>
+                      <option value="Spices & Flavours">Spices & Flavours</option>
+                      <option value="Packaging">Packaging</option>
+                      <option value="Culture & Additives">Culture & Additives</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">Min Safety Stock ({newMaterialUnit})</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={newMaterialMinSafety}
+                      onChange={e => setNewMaterialMinSafety(parseFloat(e.target.value) || 0)}
+                      className="w-full p-2 bg-white border border-slate-200 rounded-lg text-xs font-mono-numbers font-bold text-slate-900 focus:ring-2 focus:ring-blue-100 focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
             )}
@@ -879,12 +909,20 @@ export const RawMaterialsView: React.FC = () => {
             />
           </div>
 
+          {purchaseError && (
+            <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs font-semibold text-red-700 flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{purchaseError}</span>
+            </div>
+          )}
+
           {/* Modal Footer Buttons */}
           <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
             <Button
               type="button"
               variant="secondary"
               size="sm"
+              disabled={isPurchaseSubmitting}
               onClick={() => {
                 setIsPurchaseModalOpen(false);
                 setIsNewMaterialMode(false);
@@ -892,7 +930,7 @@ export const RawMaterialsView: React.FC = () => {
             >
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm">
+            <Button type="submit" variant="primary" size="sm" isLoading={isPurchaseSubmitting}>
               Confirm Purchase & Add Stock
             </Button>
           </div>

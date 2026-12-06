@@ -154,7 +154,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     return (
                       <tr key={b.id} className="hover:bg-blue-50/30 transition-colors">
                         <td className="py-3 px-4 font-semibold text-slate-900">
-                          {b.productName}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span>{b.productName}</span>
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                              {b.variantName || b.unit}
+                            </span>
+                          </div>
                         </td>
                         <td className="py-3 px-3">
                           <span className="font-mono-numbers font-semibold text-blue-700">

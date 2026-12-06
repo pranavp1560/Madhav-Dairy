@@ -312,7 +312,10 @@ interface DairyContextType {
   createProductionBatch: (data: {
     productId: string;
     skuId?: string;
-    producedQty: number;
+    producedQty?: number;
+    totalProductionQty?: number;
+    totalProductionUnit?: string;
+    distributions?: { skuId: string; quantity: number }[];
     productionDate: string;
     expiryDate: string;
     notes?: string;
@@ -327,6 +330,24 @@ interface DairyContextType {
     availableQty?: number;
     status?: BatchStatus;
     notes?: string;
+  }) => Promise<void>;
+
+  updateProductionBatchDistribution: (data: {
+    primaryBatchId: string;
+    productId: string;
+    productionRunId?: string;
+    baseBatchNumber: string;
+    productionDate: string;
+    expiryDate: string;
+    status: BatchStatus;
+    notes?: string;
+    skuUpdates: {
+      batchId?: string;
+      skuId: string;
+      producedQty: number;
+      availableQty: number;
+      batchNumber?: string;
+    }[];
   }) => Promise<void>;
 
   createInvoice: (data: {
@@ -433,6 +454,7 @@ interface DairyContextType {
     unit?: string;
     qty: number;
     costPerUnit?: number;
+    minStockThreshold?: number;
     totalAmount?: number;
     paymentMethod?: PaymentMethod;
     recordAsExpense?: boolean;
@@ -1239,11 +1261,14 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
-  // Create Production Batch
+  // Create Production Batch (supports single SKU or multi-SKU distribution)
   const createProductionBatch = async (data: {
     productId: string;
     skuId?: string;
-    producedQty: number;
+    producedQty?: number;
+    totalProductionQty?: number;
+    totalProductionUnit?: string;
+    distributions?: { skuId: string; quantity: number }[];
     productionDate: string;
     expiryDate: string;
     notes?: string;
@@ -1271,17 +1296,42 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       }
 
-      const newBatch = await inventoryService.createBatch(data);
-      setBatches(prev => [newBatch, ...prev]);
+      let createdList: Batch[] = [];
+      if (data.distributions && data.distributions.length > 0) {
+        createdList = await inventoryService.createDistributedBatches({
+          productId: data.productId,
+          totalProductionQty: data.totalProductionQty,
+          totalProductionUnit: data.totalProductionUnit,
+          productionDate: data.productionDate,
+          expiryDate: data.expiryDate,
+          notes: data.notes,
+          distributions: data.distributions,
+        });
+      } else {
+        const single = await inventoryService.createBatch({
+          productId: data.productId,
+          skuId: data.skuId,
+          producedQty: data.producedQty || 0,
+          productionDate: data.productionDate,
+          expiryDate: data.expiryDate,
+          notes: data.notes,
+        });
+        createdList = [single];
+      }
+
+      const primaryBatch = createdList[0];
+      setBatches(prev => [...createdList, ...prev]);
 
       // Deduct used raw materials from stock
+      const totalPacks = createdList.reduce((sum, b) => sum + b.producedQty, 0);
       if (validRawUsage.length > 0) {
+        const batchRef = primaryBatch.runNumber || primaryBatch.batchNumber;
         for (const item of validRawUsage) {
           await rawMaterialService.recordRawMaterialUsage(
             item.materialId,
             item.qty,
-            `Batch ${newBatch.batchNumber}`,
-            `Consumed for ${newBatch.productName} (${data.producedQty} units)`
+            `Batch ${batchRef}`,
+            `Consumed for ${primaryBatch.productName} (${totalPacks} packs)`
           );
         }
         const [rms, rmMovs] = await Promise.all([
@@ -1296,12 +1346,12 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setStockMovements(movs);
 
       addToast(
-        validRawUsage.length > 0
-          ? `Batch ${newBatch.batchNumber} created (${data.producedQty} units) and raw materials deducted!`
-          : `Batch ${newBatch.batchNumber} created with ${data.producedQty} units!`,
+        createdList.length > 1
+          ? `Batch ${primaryBatch.runNumber || primaryBatch.batchNumber} created across ${createdList.length} pack sizes (${totalPacks} packs)!`
+          : `Batch ${primaryBatch.batchNumber} created with ${totalPacks} packs!`,
         'success'
       );
-      return newBatch;
+      return primaryBatch;
     } catch (err: any) {
       addToast(`Error creating batch: ${err.message}`, 'error');
       throw err;
@@ -1326,6 +1376,38 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       addToast('Batch updated successfully!', 'success');
     } catch (err: any) {
       addToast(`Error updating batch: ${err.message}`, 'error');
+      throw err;
+    }
+  };
+
+  const updateProductionBatchDistribution = async (data: {
+    primaryBatchId: string;
+    productId: string;
+    productionRunId?: string;
+    baseBatchNumber: string;
+    productionDate: string;
+    expiryDate: string;
+    status: BatchStatus;
+    notes?: string;
+    skuUpdates: {
+      batchId?: string;
+      skuId: string;
+      producedQty: number;
+      availableQty: number;
+      batchNumber?: string;
+    }[];
+  }): Promise<void> => {
+    try {
+      await inventoryService.updateBatchDistribution(data);
+      const [updatedBatches, movs] = await Promise.all([
+        inventoryService.fetchBatches(),
+        inventoryService.fetchStockMovements(),
+      ]);
+      setBatches(updatedBatches);
+      setStockMovements(movs);
+      addToast('Batch & SKU distribution updated successfully!', 'success');
+    } catch (err: any) {
+      addToast(`Error updating batch distribution: ${err.message}`, 'error');
       throw err;
     }
   };
@@ -1609,6 +1691,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     unit?: string;
     qty: number;
     costPerUnit?: number;
+    minStockThreshold?: number;
     totalAmount?: number;
     paymentMethod?: PaymentMethod;
     recordAsExpense?: boolean;
@@ -1627,6 +1710,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           category: data.category,
           unit: data.unit,
           costPerUnit: data.costPerUnit,
+          minStockThreshold: data.minStockThreshold,
           supplier: data.supplier,
         });
         matId = newMat.id;
@@ -3123,6 +3207,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         addProduct,
         createProductionBatch,
         updateProductionBatch,
+        updateProductionBatchDistribution,
         createInvoice,
         recordPayment,
         recordCustomerPaymentWithAllocations,

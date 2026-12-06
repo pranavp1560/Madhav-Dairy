@@ -151,8 +151,20 @@ export const ProductionView: React.FC<ProductionViewProps> = ({
                     <span className="font-mono-numbers font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
                       {b.batchNumber}
                     </span>
+                    {b.runNumber && b.runNumber !== b.batchNumber && (
+                      <span className="block text-[10px] text-slate-400 font-mono mt-0.5">
+                        Batch Run: {b.runNumber}
+                      </span>
+                    )}
                   </td>
-                  <td className="py-3 px-3 font-semibold text-slate-900">{b.productName}</td>
+                  <td className="py-3 px-3 font-semibold text-slate-900">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span>{b.productName}</span>
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                        {b.variantName || b.unit}
+                      </span>
+                    </div>
+                  </td>
                   <td className="py-3 px-3 font-mono-numbers text-slate-600">{b.productionDate}</td>
                   <td className="py-3 px-3 font-mono-numbers text-slate-600">{b.expiryDate}</td>
                   <td className="py-3 px-3 text-right font-mono-numbers font-medium text-slate-700">
