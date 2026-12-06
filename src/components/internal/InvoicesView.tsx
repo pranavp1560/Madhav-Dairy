@@ -3,12 +3,12 @@ import { useDairy } from '../../context/DairyContext';
 import { StatusBadge } from '../common/StatusBadge';
 import { Modal } from '../common/Modal';
 import { AssignTripModal } from './AssignTripModal';
+import { EditInvoiceModal } from './EditInvoiceModal';
 import { Invoice, InvoiceStatus, PaymentMethod } from '../../types/dairy';
-import { userService, RolePermissionsMatrix } from '../../services/userService';
 import { 
   FileText, Plus, Search, Printer, CreditCard, CheckCircle2, 
   Truck, CheckSquare, Square, ArrowRight, Clock, AlertCircle, DollarSign,
-  FileSpreadsheet, Navigation, Trash2
+  FileSpreadsheet, Navigation, Trash2, Edit2
 } from 'lucide-react';
 
 interface InvoicesViewProps {
@@ -28,7 +28,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
     confirmInvoicePayment, 
     bulkConfirmInvoicePayments,
     deleteInvoice,
-    internalRole,
+    hasPermission,
     setInternalView,
     addToast
   } = useDairy();
@@ -36,25 +36,11 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
 
-  // RBAC Permission for deleting invoices
-  const [roleMatrix, setRoleMatrix] = useState<RolePermissionsMatrix | null>(null);
+  const canEditInvoice = hasPermission('invoices', 'edit');
+  const canDeleteInvoice = hasPermission('invoices', 'delete');
 
-  useEffect(() => {
-    let isMounted = true;
-    userService.fetchRolePermissionsMatrix().then(matrix => {
-      if (isMounted) setRoleMatrix(matrix);
-    }).catch(err => {
-      console.warn('Could not fetch role permissions matrix in InvoicesView:', err);
-    });
-    return () => { isMounted = false; };
-  }, []);
-
-  const canDeleteInvoice = useMemo(() => {
-    if (roleMatrix && roleMatrix[internalRole]?.invoices) {
-      return Boolean(roleMatrix[internalRole].invoices.delete);
-    }
-    return internalRole === 'admin';
-  }, [roleMatrix, internalRole]);
+  // Edit invoice modal state
+  const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
 
   // Delete invoice modal state
   const [invoiceToDelete, setInvoiceToDelete] = useState<Invoice | null>(null);
@@ -537,6 +523,16 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                             <span>Print</span>
                           </button>
 
+                          {canEditInvoice && (
+                            <button
+                              onClick={() => setEditingInvoice(inv)}
+                              className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg border border-transparent hover:border-indigo-200 transition-colors"
+                              title="Edit Invoice (Role Protected)"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+
                           {canDeleteInvoice && (
                             <button
                               onClick={() => setInvoiceToDelete(inv)}
@@ -801,6 +797,13 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
           </div>
         </Modal>
       )}
+
+      {/* Edit Invoice Modal */}
+      <EditInvoiceModal
+        isOpen={Boolean(editingInvoice)}
+        onClose={() => setEditingInvoice(null)}
+        invoice={editingInvoice}
+      />
     </div>
   );
 };

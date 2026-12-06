@@ -709,33 +709,6 @@ export const CreateOrderView: React.FC<CreateOrderViewProps> = ({
             </p>
           </div>
         </div>
-
-        <div className="flex items-center gap-2 self-end md:self-auto">
-          <button
-            type="button"
-            onClick={onBack}
-            className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={isSubmitting || rows.length === 0 || hasFloorViolations}
-            className={`px-5 py-2 text-xs font-bold text-white rounded-xl shadow-xs flex items-center gap-1.5 transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
-              orderType === 'direct_customer'
-                ? 'bg-purple-600 hover:bg-purple-700 active:bg-purple-800'
-                : 'bg-blue-600 hover:bg-blue-700 active:bg-blue-800'
-            }`}
-          >
-            <Check className="w-4 h-4" />
-            <span>
-              {isSubmitting
-                ? (isEditMode ? 'Updating Order...' : 'Creating Order...')
-                : (isEditMode ? 'Save & Update Order' : 'Confirm & Place Order')}
-            </span>
-          </button>
-        </div>
       </div>
 
       {/* Option A vs Option B Order Type Selector (New Order Only) */}
@@ -1379,20 +1352,6 @@ export const CreateOrderView: React.FC<CreateOrderViewProps> = ({
                 Enter bulk weight in KG and select SKU size (e.g., 10 KG of 500 GM = 20 Pouches). Batches will be assigned on a FIFO basis when the order is confirmed.
               </p>
             </div>
-
-            <button
-              type="button"
-              onClick={addRow}
-              disabled={products.length === 0}
-              className={`px-3.5 py-1.5 border rounded-xl text-xs font-bold flex items-center gap-1.5 self-start sm:self-auto transition-colors ${
-                orderType === 'direct_customer'
-                  ? 'bg-purple-50 hover:bg-purple-100 text-purple-700 border-purple-200'
-                  : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200'
-              }`}
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Another Product</span>
-            </button>
           </div>
 
           {/* Items Table */}
@@ -1558,6 +1517,23 @@ export const CreateOrderView: React.FC<CreateOrderViewProps> = ({
             </table>
           </div>
 
+          {/* Add Another Product Button right below the product list */}
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={addRow}
+              disabled={products.length === 0}
+              className={`px-4 py-2 border rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors shadow-2xs ${
+                orderType === 'direct_customer'
+                  ? 'bg-purple-50 hover:bg-purple-100 text-purple-700 border-purple-200'
+                  : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200'
+              }`}
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Another Product</span>
+            </button>
+          </div>
+
           {/* Section 3: Summary Totals & Notes */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-slate-100">
             <div>
@@ -1595,6 +1571,38 @@ export const CreateOrderView: React.FC<CreateOrderViewProps> = ({
                 </span>
               </div>
             </div>
+          </div>
+        </div>
+
+        {/* Bottom Order Action Bar */}
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="text-xs text-slate-500">
+            Review customer details, delivery date, and product line items before confirming.
+          </div>
+          <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
+            <button
+              type="button"
+              onClick={onBack}
+              className="px-4 py-2.5 text-xs font-semibold text-slate-600 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting || rows.length === 0 || hasFloorViolations}
+              className={`px-6 py-2.5 text-xs font-bold text-white rounded-xl shadow-sm flex items-center gap-1.5 transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
+                orderType === 'direct_customer'
+                  ? 'bg-purple-600 hover:bg-purple-700 active:bg-purple-800'
+                  : 'bg-blue-600 hover:bg-blue-700 active:bg-blue-800'
+              }`}
+            >
+              <Check className="w-4 h-4" />
+              <span>
+                {isSubmitting
+                  ? (isEditMode ? 'Updating Order...' : 'Creating Order...')
+                  : (isEditMode ? 'Save & Update Order' : 'Confirm & Place Order')}
+              </span>
+            </button>
           </div>
         </div>
       </form>

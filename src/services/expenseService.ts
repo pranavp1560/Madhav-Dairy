@@ -162,6 +162,64 @@ export const expenseService = {
   },
 
   /**
+   * Updates an existing expense entry.
+   */
+  async updateExpense(id: string, params: {
+    category: ExpenseCategory;
+    description: string;
+    amount: number;
+    paymentMethod: PaymentMethod;
+    paidTo: string;
+    referenceNumber?: string;
+    date?: string;
+  }): Promise<Expense> {
+    const catId = await this.getOrCreateCategory(params.category);
+
+    const updatePayload: Record<string, any> = {
+      category_id: catId,
+      description: params.description.trim(),
+      amount: Number(params.amount),
+      payment_method: params.paymentMethod,
+      paid_to: params.paidTo.trim(),
+      updated_at: new Date().toISOString(),
+    };
+    if (params.date) updatePayload.expense_date = params.date;
+    if (params.referenceNumber !== undefined) {
+      updatePayload.reference_number = params.referenceNumber.trim() || null;
+    }
+
+    const { data: updated, error } = await supabase
+      .from('expenses')
+      .update(updatePayload)
+      .eq('id', id)
+      .select(`
+        id,
+        expense_number,
+        expense_date,
+        amount,
+        payment_method,
+        paid_to,
+        reference_number,
+        description,
+        expense_categories(name)
+      `)
+      .single();
+
+    if (error) throw error;
+
+    return {
+      id: updated.id,
+      date: updated.expense_date,
+      category: ((updated as any).expense_categories?.name || params.category) as ExpenseCategory,
+      description: updated.description,
+      amount: Number(updated.amount),
+      paymentMethod: updated.payment_method as PaymentMethod,
+      paidTo: updated.paid_to,
+      referenceNumber: updated.reference_number || updated.expense_number,
+    };
+  },
+
+  /**
    * Deletes an expense entry by ID.
    */
   async deleteExpense(id: string): Promise<void> {

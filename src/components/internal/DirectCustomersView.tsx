@@ -47,8 +47,11 @@ export const DirectCustomersView: React.FC<DirectCustomersViewProps> = ({
     toggleDirectCustomerStatus,
     setInternalView,
     setSelectedOrderId,
+    hasPermission,
     addToast
   } = useDairy();
+
+  const canEditCustomer = hasPermission('customers', 'edit');
 
   // Search and Filter states
   const [searchQuery, setSearchQuery] = useState('');
@@ -490,13 +493,15 @@ export const DirectCustomersView: React.FC<DirectCustomersViewProps> = ({
                         </button>
 
                         {/* Edit Customer */}
-                        <button
-                          onClick={() => handleOpenEdit(c)}
-                          title="Edit Customer Information"
-                          className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                        >
-                          <Edit className="w-3.5 h-3.5" />
-                        </button>
+                        {canEditCustomer && (
+                          <button
+                            onClick={() => handleOpenEdit(c)}
+                            title="Edit Customer Information"
+                            className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                          >
+                            <Edit className="w-3.5 h-3.5" />
+                          </button>
+                        )}
 
                         {/* Create Order */}
                         <button
@@ -509,17 +514,19 @@ export const DirectCustomersView: React.FC<DirectCustomersViewProps> = ({
                         </button>
 
                         {/* Activate / Deactivate Toggle */}
-                        <button
-                          onClick={() => toggleDirectCustomerStatus(c.id, c.status)}
-                          title={c.status === 'active' ? 'Deactivate Customer' : 'Activate Customer'}
-                          className={`p-1.5 rounded-lg transition-colors ${
-                            c.status === 'active'
-                              ? 'text-slate-400 hover:text-amber-600 hover:bg-amber-50'
-                              : 'text-emerald-600 hover:bg-emerald-50'
-                          }`}
-                        >
-                          <Power className="w-3.5 h-3.5" />
-                        </button>
+                        {canEditCustomer && (
+                          <button
+                            onClick={() => toggleDirectCustomerStatus(c.id, c.status)}
+                            title={c.status === 'active' ? 'Deactivate Customer' : 'Activate Customer'}
+                            className={`p-1.5 rounded-lg transition-colors ${
+                              c.status === 'active'
+                                ? 'text-slate-400 hover:text-amber-600 hover:bg-amber-50'
+                                : 'text-emerald-600 hover:bg-emerald-50'
+                            }`}
+                          >
+                            <Power className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

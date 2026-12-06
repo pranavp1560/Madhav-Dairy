@@ -240,6 +240,9 @@ export interface Order {
 }
 
 export interface InvoiceItem {
+  id?: string;
+  skuId?: string;
+  batchId?: string;
   productId: string;
   productName: string;
   batchNumber: string;
@@ -283,6 +286,7 @@ export interface Invoice {
   paidAmount: number;
   outstandingAmount: number;
   status: InvoiceStatus;
+  notes?: string;
   deliveredAt?: string;
   deliveredBy?: string;
   settledAt?: string;

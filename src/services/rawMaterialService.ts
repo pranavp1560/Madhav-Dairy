@@ -274,4 +274,45 @@ export const rawMaterialService = {
 
     if (error) throw error;
   },
+
+  async updateRawMaterial(materialId: string, data: {
+    name: string;
+    category?: string;
+    unit: string;
+    minStockThreshold: number;
+    costPerUnit?: number;
+    nameMr?: string;
+  }): Promise<void> {
+    const cleanName = data.name.trim();
+    if (!cleanName) throw new Error('Raw material name is required');
+    if (data.minStockThreshold < 0 || Number.isNaN(data.minStockThreshold)) {
+      throw new Error('Minimum safety stock limit cannot be negative');
+    }
+
+    const orgId = await getEffectiveOrgId();
+    const updatePayload: Record<string, any> = {
+      name: cleanName,
+      unit: data.unit.trim() || 'Litres',
+      min_stock_threshold: Number(data.minStockThreshold),
+      updated_at: new Date().toISOString(),
+    };
+
+    if (data.category !== undefined && data.category.trim()) {
+      const resolvedCat = await this.resolveCategoryId(orgId, data.category);
+      updatePayload.category_id = resolvedCat.id;
+    }
+    if (data.costPerUnit !== undefined) {
+      updatePayload.cost_per_unit = Math.max(0, Number(data.costPerUnit));
+    }
+    if (data.nameMr !== undefined) {
+      updatePayload.name_mr = data.nameMr.trim() || null;
+    }
+
+    const { error } = await supabase
+      .from('raw_materials')
+      .update(updatePayload)
+      .eq('id', materialId);
+
+    if (error) throw error;
+  },
 };

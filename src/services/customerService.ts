@@ -144,6 +144,44 @@ export const customerService = {
     };
   },
 
+  async updateCustomer(customerId: string, data: {
+    businessName: string;
+    ownerName: string;
+    mobile: string;
+    email?: string;
+    address: string;
+    area?: string;
+    gstin?: string;
+    creditLimit?: number;
+    salesChannelId?: string;
+    status?: 'active' | 'inactive';
+  }): Promise<void> {
+    const updatePayload: Record<string, any> = {
+      business_name: data.businessName.trim(),
+      owner_name: data.ownerName.trim(),
+      mobile: data.mobile.trim(),
+      email: data.email?.trim().toLowerCase() || null,
+      address: data.address.trim() || 'Address not specified',
+      area: data.area?.trim() || 'Pune Region',
+      gstin: data.gstin?.trim().toUpperCase() || null,
+      credit_limit: data.creditLimit !== undefined ? Number(data.creditLimit) : 50000,
+      updated_at: new Date().toISOString(),
+    };
+    if (data.salesChannelId) {
+      updatePayload.sales_channel_id = data.salesChannelId;
+    }
+    if (data.status) {
+      updatePayload.status = data.status;
+    }
+
+    const { error } = await supabase
+      .from('customers')
+      .update(updatePayload)
+      .eq('id', customerId);
+
+    if (error) throw error;
+  },
+
   async updateCustomerChannel(customerId: string, channelId: string): Promise<void> {
     const { error } = await supabase
       .from('customers')

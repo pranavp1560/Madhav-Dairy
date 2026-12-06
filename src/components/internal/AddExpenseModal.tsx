@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { useDairy } from '../../context/DairyContext';
 import { Modal } from '../common/Modal';
-import { ExpenseCategory, PaymentMethod } from '../../types/dairy';
+import { Expense, ExpenseCategory, PaymentMethod } from '../../types/dairy';
 import { expenseService } from '../../services/expenseService';
 import { Check, Plus, Loader2, Calendar } from 'lucide-react';
 
 interface AddExpenseModalProps {
   isOpen: boolean;
   onClose: () => void;
+  expenseToEdit?: Expense | null;
 }
 
 const DEFAULT_CATEGORIES: ExpenseCategory[] = [
@@ -24,8 +25,10 @@ const DEFAULT_CATEGORIES: ExpenseCategory[] = [
   'Other',
 ];
 
-export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ isOpen, onClose }) => {
-  const { addExpense } = useDairy();
+export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ isOpen, onClose, expenseToEdit }) => {
+  const { addExpense, updateExpense } = useDairy();
+
+  const isEditMode = Boolean(expenseToEdit);
 
   const [availableCategories, setAvailableCategories] = useState<string[]>(DEFAULT_CATEGORIES);
   const [category, setCategory] = useState<string>('Raw Material');
@@ -43,31 +46,45 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ isOpen, onClos
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Load existing categories from DB
+  // Load existing categories from DB and sync form for Add or Edit
   useEffect(() => {
     if (isOpen) {
       expenseService.fetchCategories().then(cats => {
         if (cats && cats.length > 0) {
           const names = cats.map(c => c.name);
-          // Merge with default categories to make sure standard ones always exist
-          const merged = Array.from(new Set([...names, ...DEFAULT_CATEGORIES]));
+          const merged = Array.from(new Set([...names, ...DEFAULT_CATEGORIES, expenseToEdit?.category || ''].filter(Boolean)));
           setAvailableCategories(merged);
+        } else if (expenseToEdit?.category) {
+          setAvailableCategories(prev => Array.from(new Set([...prev, expenseToEdit.category])));
         }
       }).catch(err => {
         console.warn('Could not load categories from DB:', err);
       });
-      // Reset form on open
-      setExpenseDate(new Date().toISOString().split('T')[0]);
-      setCategory('Raw Material');
-      setCustomCategory('');
-      setIsCustomCategory(false);
-      setDescription('');
-      setAmount('');
-      setPaidTo('');
-      setReferenceNumber('');
+
+      if (expenseToEdit) {
+        setExpenseDate(expenseToEdit.date || new Date().toISOString().split('T')[0]);
+        setCategory(expenseToEdit.category || 'Raw Material');
+        setCustomCategory('');
+        setIsCustomCategory(false);
+        setDescription(expenseToEdit.description || '');
+        setAmount(String(expenseToEdit.amount || ''));
+        setPaymentMethod(expenseToEdit.paymentMethod || 'upi');
+        setPaidTo(expenseToEdit.paidTo || '');
+        setReferenceNumber(expenseToEdit.referenceNumber || '');
+      } else {
+        setExpenseDate(new Date().toISOString().split('T')[0]);
+        setCategory('Raw Material');
+        setCustomCategory('');
+        setIsCustomCategory(false);
+        setDescription('');
+        setAmount('');
+        setPaymentMethod('upi');
+        setPaidTo('');
+        setReferenceNumber('');
+      }
       setFormError(null);
     }
-  }, [isOpen]);
+  }, [isOpen, expenseToEdit]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,19 +114,31 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ isOpen, onClos
 
     setIsSubmitting(true);
     try {
-      await addExpense({
-        category: finalCategory as ExpenseCategory,
-        description: description.trim(),
-        amount: numAmount,
-        paymentMethod,
-        paidTo: paidTo.trim(),
-        referenceNumber: referenceNumber.trim() || undefined,
-        date: expenseDate,
-      });
+      if (expenseToEdit) {
+        await updateExpense(expenseToEdit.id, {
+          category: finalCategory as ExpenseCategory,
+          description: description.trim(),
+          amount: numAmount,
+          paymentMethod,
+          paidTo: paidTo.trim(),
+          referenceNumber: referenceNumber.trim() || undefined,
+          date: expenseDate,
+        });
+      } else {
+        await addExpense({
+          category: finalCategory as ExpenseCategory,
+          description: description.trim(),
+          amount: numAmount,
+          paymentMethod,
+          paidTo: paidTo.trim(),
+          referenceNumber: referenceNumber.trim() || undefined,
+          date: expenseDate,
+        });
+      }
 
       onClose();
     } catch (err: any) {
-      setFormError(err.message || 'Failed to record expense. Please check input and retry.');
+      setFormError(err.message || 'Failed to save expense. Please check input and retry.');
     } finally {
       setIsSubmitting(false);
     }
@@ -119,8 +148,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ isOpen, onClos
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Add Operating Expense"
-      subtitle="Log procurement, processing, logistics, and dairy plant operational overheads"
+      title={isEditMode ? 'Edit Operating Expense' : 'Add Operating Expense'}
+      subtitle={isEditMode ? 'Update expense category, description, amount, payment mode, or vendor details' : 'Log procurement, processing, logistics, and dairy plant operational overheads'}
       maxWidth="md"
     >
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
@@ -302,12 +331,12 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ isOpen, onClos
             {isSubmitting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Saving Expense...</span>
+                <span>{isEditMode ? 'Updating Expense...' : 'Saving Expense...'}</span>
               </>
             ) : (
               <>
                 <Check className="w-4 h-4" />
-                <span>Save Expense</span>
+                <span>{isEditMode ? 'Update Expense' : 'Save Expense'}</span>
               </>
             )}
           </button>

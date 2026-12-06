@@ -30,7 +30,17 @@ import {
 } from 'lucide-react';
 
 export const RawMaterialsView: React.FC = () => {
-  const { rawMaterials, rawMaterialMovements, addRawMaterialPurchase, recordRawMaterialUsage, updateRawMaterialSafetyStock } = useDairy();
+  const {
+    rawMaterials,
+    rawMaterialMovements,
+    addRawMaterialPurchase,
+    recordRawMaterialUsage,
+    updateRawMaterialSafetyStock,
+    updateRawMaterial,
+    hasPermission
+  } = useDairy();
+
+  const canEditRawMaterial = hasPermission('raw_materials', 'edit');
 
   // Navigation tab
   const [activeTab, setActiveTab] = useState<'inventory' | 'purchases' | 'usage'>('inventory');
@@ -68,6 +78,55 @@ export const RawMaterialsView: React.FC = () => {
   const [usageBatch, setUsageBatch] = useState('Batch BAS-2026-081');
   const [usageNotes, setUsageNotes] = useState('');
   const [usageError, setUsageError] = useState('');
+
+  // --- Edit Raw Material Modal State ---
+  const [editingMaterial, setEditingMaterial] = useState<RawMaterial | null>(null);
+  const [editMatName, setEditMatName] = useState('');
+  const [editMatNameMr, setEditMatNameMr] = useState('');
+  const [editMatCategory, setEditMatCategory] = useState('Dairy Inward');
+  const [editMatUnit, setEditMatUnit] = useState('Litres');
+  const [editMatMinSafety, setEditMatMinSafety] = useState<number>(0);
+  const [editMatError, setEditMatError] = useState('');
+  const [isSavingEditMat, setIsSavingEditMat] = useState(false);
+
+  const openEditMaterialModal = (mat: RawMaterial) => {
+    setEditingMaterial(mat);
+    setEditMatName(mat.name);
+    setEditMatNameMr(mat.nameMr || '');
+    setEditMatCategory(mat.category || 'Dairy Inward');
+    setEditMatUnit(mat.unit || 'Litres');
+    setEditMatMinSafety(mat.minStockThreshold || 0);
+    setEditMatError('');
+  };
+
+  const handleEditMaterialSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingMaterial || isSavingEditMat) return;
+    if (!editMatName.trim()) {
+      setEditMatError('Material name is required.');
+      return;
+    }
+    if (editMatMinSafety < 0 || Number.isNaN(editMatMinSafety)) {
+      setEditMatError('Minimum safety stock cannot be negative.');
+      return;
+    }
+    setEditMatError('');
+    setIsSavingEditMat(true);
+    try {
+      await updateRawMaterial(editingMaterial.id, {
+        name: editMatName.trim(),
+        nameMr: editMatNameMr.trim() || undefined,
+        category: editMatCategory,
+        unit: editMatUnit,
+        minStockThreshold: Number(editMatMinSafety),
+      });
+      setEditingMaterial(null);
+    } catch (err: any) {
+      setEditMatError(err.message || 'Failed to update raw material.');
+    } finally {
+      setIsSavingEditMat(false);
+    }
+  };
 
   // --- Inline Min Safety Stock Edit State ---
   const [editingSafetyId, setEditingSafetyId] = useState<string | null>(null);
@@ -473,14 +532,16 @@ export const RawMaterialsView: React.FC = () => {
                             <span className="font-semibold text-slate-700">
                               {m.minStockThreshold.toLocaleString()} {m.unit}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => startEditingSafety(m)}
-                              className="p-1 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
-                              title="Edit minimum safety stock limit"
-                            >
-                              <Edit2 className="w-3 h-3" />
-                            </button>
+                            {canEditRawMaterial && (
+                              <button
+                                type="button"
+                                onClick={() => startEditingSafety(m)}
+                                className="p-1 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                                title="Edit minimum safety stock limit"
+                              >
+                                <Edit2 className="w-3 h-3" />
+                              </button>
+                            )}
                           </div>
                         )}
                       </td>
@@ -511,6 +572,18 @@ export const RawMaterialsView: React.FC = () => {
                             <Flame className="w-3 h-3 text-amber-600" />
                             <span>Use</span>
                           </button>
+
+                          {/* Edit Raw Material */}
+                          {canEditRawMaterial && (
+                            <button
+                              onClick={() => openEditMaterialModal(m)}
+                              className="px-2 py-1 rounded-md bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-slate-700 font-bold text-[11px] transition-colors flex items-center gap-1"
+                              title="Edit raw material details"
+                            >
+                              <Edit2 className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                          )}
 
                           {/* Full Ledger */}
                           <button
@@ -1161,14 +1234,16 @@ export const RawMaterialsView: React.FC = () => {
                   <span className="font-bold text-slate-900 font-mono-numbers">
                     {activeSelectedMaterial.minStockThreshold.toLocaleString()} {activeSelectedMaterial.unit}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => startEditingSafety(activeSelectedMaterial)}
-                    className="p-0.5 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
-                    title="Edit minimum safety stock limit"
-                  >
-                    <Edit2 className="w-3 h-3" />
-                  </button>
+                  {canEditRawMaterial && (
+                    <button
+                      type="button"
+                      onClick={() => startEditingSafety(activeSelectedMaterial)}
+                      className="p-0.5 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                      title="Edit minimum safety stock limit"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1283,6 +1358,126 @@ export const RawMaterialsView: React.FC = () => {
           </div>
         )}
       </Drawer>
+
+      {/* ======================================================== */}
+      {/* MODAL 3: EDIT RAW MATERIAL                               */}
+      {/* ======================================================== */}
+      <Modal
+        isOpen={Boolean(editingMaterial)}
+        onClose={() => {
+          if (!isSavingEditMat) setEditingMaterial(null);
+        }}
+        title={editingMaterial ? `Edit Raw Material: ${editingMaterial.name}` : 'Edit Raw Material'}
+        subtitle="Update raw material name, category, unit of measure, or safety stock limit"
+        maxWidth="md"
+      >
+        <form onSubmit={handleEditMaterialSubmit} className="space-y-4 text-xs">
+          {editMatError && (
+            <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 font-semibold flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{editMatError}</span>
+            </div>
+          )}
+
+          <div>
+            <label className="block font-bold text-slate-700 mb-1">
+              Material Name <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              value={editMatName}
+              onChange={e => setEditMatName(e.target.value)}
+              className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block font-bold text-slate-700 mb-1">
+              Marathi / Regional Name <span className="text-slate-400 font-normal">(Optional)</span>
+            </label>
+            <input
+              type="text"
+              value={editMatNameMr}
+              onChange={e => setEditMatNameMr(e.target.value)}
+              placeholder="e.g. म्हशीचे दूध"
+              className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Category</label>
+              <select
+                value={editMatCategory}
+                onChange={e => setEditMatCategory(e.target.value)}
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+              >
+                {Array.from(new Set([
+                  'Dairy Inward',
+                  'Sweeteners',
+                  'Spices',
+                  'Spices & Flavours',
+                  'Packaging',
+                  'Culture & Additives',
+                  ...rawMaterials.map(m => m.category),
+                  editMatCategory,
+                ].filter(Boolean))).map(cat => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Unit of Measure</label>
+              <select
+                value={editMatUnit}
+                onChange={e => setEditMatUnit(e.target.value)}
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+              >
+                {Array.from(new Set(['Litres', 'kg', 'Grams', 'Units', 'Packets', 'Boxes', 'Bags', editMatUnit].filter(Boolean))).map(u => (
+                  <option key={u} value={u}>{u}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-bold text-slate-700 mb-1">
+              Minimum Safety Stock Limit ({editMatUnit}) <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="number"
+              min={0}
+              step="any"
+              required
+              value={editMatMinSafety}
+              onChange={e => setEditMatMinSafety(parseFloat(e.target.value) || 0)}
+              className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono-numbers font-bold text-slate-900 focus:bg-white focus:border-blue-600 focus:outline-none"
+            />
+          </div>
+
+          <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={isSavingEditMat}
+              onClick={() => setEditingMaterial(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              isLoading={isSavingEditMat}
+            >
+              Save Changes
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

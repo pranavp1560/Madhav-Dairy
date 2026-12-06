@@ -19,6 +19,7 @@ export const invoiceService = {
         tax_amount,
         total_amount,
         status,
+        notes,
         delivered_at,
         delivered_by,
         settled_at,
@@ -95,6 +96,7 @@ export const invoiceService = {
           discount_amount,
           total_amount,
           status,
+          notes,
           delivered_at,
           delivered_by,
           settled_at,
@@ -169,6 +171,9 @@ export const invoiceService = {
       const items: InvoiceItem[] = uniqueInvItems.map((it: any) => {
         const prod = it.product_skus?.products;
         return {
+          id: it.id,
+          skuId: it.product_sku_id,
+          batchId: it.batch_id || undefined,
           productId: prod?.id || it.product_sku_id,
           productName: prod?.name || 'Dairy Product',
           batchNumber: it.batches?.batch_number || 'BATCH-STD',
@@ -245,6 +250,7 @@ export const invoiceService = {
         paidAmount: paid,
         outstandingAmount: outstanding,
         status: inv.status as any,
+        notes: inv.notes || undefined,
         deliveredAt: inv.delivered_at || undefined,
         deliveredBy: inv.delivered_by || undefined,
         settledAt: inv.settled_at || undefined,
@@ -515,6 +521,171 @@ export const invoiceService = {
 
     if (error) throw error;
     return { success: true };
+  },
+
+  /**
+   * Updates an invoice's dates, notes, and line items, recalculates totals & balance,
+   * and synchronizes the customer ledger debit entry.
+   */
+  async updateInvoice(invoiceId: string, params: {
+    date: string;
+    dueDate: string;
+    notes?: string;
+    items: {
+      id?: string;
+      skuId?: string;
+      productId: string;
+      batchId?: string;
+      quantity: number;
+      rate: number;
+      taxPercent: number;
+      discount: number;
+    }[];
+  }): Promise<void> {
+    if (!params.items || params.items.length === 0) {
+      throw new Error('Invoice must contain at least one line item.');
+    }
+    if (params.dueDate < params.date) {
+      throw new Error('Due date cannot precede invoice date.');
+    }
+
+    let subtotal = 0;
+    let discountAmount = 0;
+    let taxAmount = 0;
+
+    const preparedItems = params.items.map(it => {
+      const qty = Math.max(0.01, Number(it.quantity));
+      const rate = Math.max(0, Number(it.rate));
+      const disc = Math.max(0, Number(it.discount || 0));
+      const taxPct = Math.max(0, Number(it.taxPercent || 0));
+
+      const lineSub = Number((qty * rate).toFixed(2));
+      const taxable = Math.max(0, lineSub - disc);
+      const lineTax = Number((taxable * (taxPct / 100)).toFixed(2));
+      const lineTotal = Number((taxable + lineTax).toFixed(2));
+
+      subtotal += lineSub;
+      discountAmount += disc;
+      taxAmount += lineTax;
+
+      return {
+        ...it,
+        qty,
+        rate,
+        disc,
+        taxPct,
+        lineTax,
+        lineTotal,
+      };
+    });
+
+    subtotal = Number(subtotal.toFixed(2));
+    discountAmount = Number(discountAmount.toFixed(2));
+    taxAmount = Number(taxAmount.toFixed(2));
+    const totalAmount = Number(Math.max(0, subtotal - discountAmount + taxAmount).toFixed(2));
+
+    // Fetch existing allocated payments to keep balance_amount accurate
+    const { data: allocs } = await supabase
+      .from('payment_allocations')
+      .select('allocated_amount')
+      .eq('invoice_id', invoiceId);
+
+    const paidTotal = (allocs || []).reduce((sum: number, a: any) => sum + Number(a.allocated_amount || 0), 0);
+    const balanceAmount = Number(Math.max(0, totalAmount - paidTotal).toFixed(2));
+
+    // 1. Update invoice header
+    const { error: invErr } = await supabase
+      .from('invoices')
+      .update({
+        invoice_date: params.date,
+        due_date: params.dueDate,
+        subtotal,
+        discount_amount: discountAmount,
+        tax_amount: taxAmount,
+        total_amount: totalAmount,
+        balance_amount: balanceAmount,
+        notes: params.notes?.trim() || null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', invoiceId);
+
+    if (invErr) throw invErr;
+
+    // 2. Sync invoice_items
+    const { data: existingRows } = await supabase
+      .from('invoice_items')
+      .select('id')
+      .eq('invoice_id', invoiceId);
+
+    const keepIds = new Set(preparedItems.map(i => i.id).filter(Boolean) as string[]);
+    const deleteIds = (existingRows || []).map(r => r.id).filter(id => !keepIds.has(id));
+    if (deleteIds.length > 0) {
+      const { error: delItemErr } = await supabase
+        .from('invoice_items')
+        .delete()
+        .in('id', deleteIds);
+      if (delItemErr) throw delItemErr;
+    }
+
+    // Resolve default SKU if any newly added item lacks skuId
+    const missingSkuProdIds = preparedItems.filter(i => !i.skuId).map(i => i.productId);
+    const fallbackSkuMap: Record<string, string> = {};
+    if (missingSkuProdIds.length > 0) {
+      const { data: skuRows } = await supabase
+        .from('product_skus')
+        .select('id, product_id')
+        .in('product_id', missingSkuProdIds);
+      (skuRows || []).forEach((s: any) => {
+        if (!fallbackSkuMap[s.product_id]) fallbackSkuMap[s.product_id] = s.id;
+      });
+    }
+
+    for (const item of preparedItems) {
+      if (item.id) {
+        const { error: updErr } = await supabase
+          .from('invoice_items')
+          .update({
+            quantity: item.qty,
+            rate: item.rate,
+            discount_amount: item.disc,
+            tax_percent: item.taxPct,
+            tax_amount: item.lineTax,
+            line_total: item.lineTotal,
+          })
+          .eq('id', item.id);
+        if (updErr) throw updErr;
+      } else {
+        const skuId = item.skuId || fallbackSkuMap[item.productId];
+        if (!skuId) {
+          throw new Error('Unable to resolve product SKU for newly added invoice item.');
+        }
+        const { error: insErr } = await supabase
+          .from('invoice_items')
+          .insert({
+            invoice_id: invoiceId,
+            product_sku_id: skuId,
+            batch_id: item.batchId || null,
+            quantity: item.qty,
+            rate: item.rate,
+            discount_amount: item.disc,
+            tax_percent: item.taxPct,
+            tax_amount: item.lineTax,
+            line_total: item.lineTotal,
+          });
+        if (insErr) throw insErr;
+      }
+    }
+
+    // 3. Synchronize customer ledger debit entry if present
+    await supabase
+      .from('ledger_entries')
+      .update({
+        debit: totalAmount,
+        entry_date: params.date,
+      })
+      .eq('reference_id', invoiceId)
+      .eq('reference_type', 'invoices')
+      .not('debit', 'is', null);
   },
 
   /**

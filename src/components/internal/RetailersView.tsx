@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useDairy } from '../../context/DairyContext';
-import { Users, Search, Phone, MapPin, Eye, ArrowRight, CreditCard, UserPlus, UploadCloud, Trash2, AlertTriangle, AlertCircle, Loader2 } from 'lucide-react';
+import { Users, Search, Phone, MapPin, Eye, ArrowRight, CreditCard, UserPlus, UploadCloud, Trash2, AlertTriangle, AlertCircle, Loader2, Edit2 } from 'lucide-react';
 import { AddCustomerModal } from './AddCustomerModal';
 import { Modal } from '../common/Modal';
 import { Retailer } from '../../types/dairy';
@@ -16,10 +16,12 @@ export const RetailersView: React.FC<RetailersViewProps> = ({
   onOpenRecordPayment,
   onOpenImportCustomers,
 }) => {
-  const { retailers, salesChannels, deleteCustomer } = useDairy();
+  const { retailers, salesChannels, deleteCustomer, hasPermission } = useDairy();
+  const canEditCustomer = hasPermission('customers', 'edit');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedChannel, setSelectedChannel] = useState('all');
   const [isAddCustomerOpen, setIsAddCustomerOpen] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState<Retailer | null>(null);
 
   // Delete customer modal state
   const [customerToDelete, setCustomerToDelete] = useState<Retailer | null>(null);
@@ -189,7 +191,7 @@ export const RetailersView: React.FC<RetailersViewProps> = ({
                     </span>
                   </td>
                   <td className="p-3 text-center">
-                    <div className="flex items-center justify-center gap-2" onClick={e => e.stopPropagation()}>
+                    <div className="flex items-center justify-center gap-1.5" onClick={e => e.stopPropagation()}>
                       <button
                         type="button"
                         onClick={() => onSelectRetailer(r.id)}
@@ -199,6 +201,17 @@ export const RetailersView: React.FC<RetailersViewProps> = ({
                         <Eye className="w-3.5 h-3.5" />
                         <span>360° View</span>
                       </button>
+                      {canEditCustomer && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingCustomer(r)}
+                          className="px-2.5 py-1.5 bg-slate-100 hover:bg-indigo-600 hover:text-white text-slate-700 rounded-lg text-xs font-semibold transition-all inline-flex items-center gap-1 border border-slate-200 shadow-2xs cursor-pointer"
+                          title={`Edit Customer "${r.businessName}"`}
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -328,10 +341,14 @@ export const RetailersView: React.FC<RetailersViewProps> = ({
         </div>
       </Modal>
 
-      {/* Add Customer Modal */}
+      {/* Add / Edit Customer Modal */}
       <AddCustomerModal
-        isOpen={isAddCustomerOpen}
-        onClose={() => setIsAddCustomerOpen(false)}
+        isOpen={isAddCustomerOpen || Boolean(editingCustomer)}
+        onClose={() => {
+          setIsAddCustomerOpen(false);
+          setEditingCustomer(null);
+        }}
+        customerToEdit={editingCustomer}
       />
     </div>
   );

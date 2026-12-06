@@ -35,16 +35,16 @@ const SYSTEM_MODULES: ModuleConfig[] = [
 
   // Inventory & Quality
   { key: 'inventory', name: 'Finished Goods Stock', category: 'Inventory & Quality', description: 'Finished stock balances, stock adjustments, cold storage' },
-  { key: 'raw_materials', name: 'Raw Materials Inventory', category: 'Inventory & Quality', description: 'Raw milk inward, culture, packaging materials' },
+  { key: 'raw_materials', name: 'Raw Materials Inventory', category: 'Inventory & Quality', description: 'Raw milk inward, culture, packaging, edit material & safety stock' },
   { key: 'expiry', name: 'Expiry Radar & Surveillance', category: 'Inventory & Quality', description: 'Expiry alert thresholds, customer tracking, batch surveillance' },
 
   // Sales & Finance
   { key: 'orders', name: 'Orders Management', category: 'Sales & Finance', description: 'Retailer orders, dispatch scheduling, batch allocation' },
-  { key: 'invoices', name: 'Invoices & Billing', category: 'Sales & Finance', description: 'Tax invoices, delivery notes, GST summaries' },
-  { key: 'customers', name: 'Customer Retailers', category: 'Sales & Finance', description: 'Retailer directory, credit limits, sales channels' },
+  { key: 'invoices', name: 'Invoices & Billing', category: 'Sales & Finance', description: 'Tax invoices, delivery notes, GST summaries, edit & delete invoices' },
+  { key: 'customers', name: 'Customers (Retail & Direct)', category: 'Sales & Finance', description: 'Retailer & direct customer directory, edit profiles, credit limits' },
   { key: 'payments', name: 'Payment Entries', category: 'Sales & Finance', description: 'Collection entries, multi-invoice payment allocation' },
   { key: 'ledger', name: 'Customer Ledger', category: 'Sales & Finance', description: 'Live account ledger, outstanding balance statements' },
-  { key: 'expenses', name: 'Daily Expenses', category: 'Sales & Finance', description: 'Operational expenses, plant utilities, petty cash' },
+  { key: 'expenses', name: 'Daily Expenses', category: 'Sales & Finance', description: 'Operational expenses, plant utilities, petty cash, edit & delete entries' },
 
   // Administration
   { key: 'products', name: 'Products Catalog', category: 'Administration', description: 'Parent products, child SKUs, base shelf life' },
@@ -56,7 +56,7 @@ const SYSTEM_MODULES: ModuleConfig[] = [
 ];
 
 export const RolesPermissionsView: React.FC = () => {
-  const { internalRole, addToast } = useDairy();
+  const { internalRole, addToast, saveRolePermissions: saveRolePermissionsCtx } = useDairy();
 
   const [selectedRole, setSelectedRole] = useState<InternalRole>('admin');
   const [matrix, setMatrix] = useState<RolePermissionsMatrix>(DEFAULT_ROLE_PERMISSIONS_MATRIX);
@@ -147,14 +147,13 @@ export const RolesPermissionsView: React.FC = () => {
     if (!isAdmin) return;
     setIsSaving(true);
     try {
-      await userService.saveRolePermissions(selectedRole, activePermissions);
+      await saveRolePermissionsCtx(selectedRole, activePermissions);
       setInitialMatrix(prev => ({
         ...prev,
         [selectedRole]: JSON.parse(JSON.stringify(activePermissions)),
       }));
-      addToast(`Role permissions for "${selectedRole.replace('_', ' ')}" updated successfully in Supabase!`, 'success');
-    } catch (err: any) {
-      addToast(err.message || 'Failed to save role permissions', 'error');
+    } catch {
+      // Toast handled in DairyContext
     } finally {
       setIsSaving(false);
     }

@@ -17,10 +17,12 @@ import {
   RefreshCw,
   Wallet,
   Clock,
-  ArrowUpDown
+  ArrowUpDown,
+  Edit2
 } from 'lucide-react';
 import { RecordAdvanceModal } from './RecordAdvanceModal';
 import { AdjustAdvanceModal } from './AdjustAdvanceModal';
+import { AddExpenseModal } from './AddExpenseModal';
 import { Modal } from '../common/Modal';
 
 interface ExpensesViewProps {
@@ -48,11 +50,15 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({ onOpenAddExpense }) 
     deleteExpense,
     deleteVendorAdvance,
     clearAllExpensesAndAdvances,
+    hasPermission,
   } = useDairy();
+
+  const canEditExpense = hasPermission('expenses', 'edit');
 
   // Modals state
   const [isRecordAdvanceOpen, setIsRecordAdvanceOpen] = useState(false);
   const [selectedAdvanceToAdjust, setSelectedAdvanceToAdjust] = useState<VendorAdvance | null>(null);
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
 
   // Delete Item Confirmation state (Expenses & Advances)
   const [itemToDelete, setItemToDelete] = useState<UnifiedExpenseItem | null>(null);
@@ -584,6 +590,18 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({ onOpenAddExpense }) 
                               <span>Adjust</span>
                             </button>
                           )}
+                          {!isAdvance && canEditExpense && (
+                            <button
+                              onClick={() => {
+                                const orig = expenses.find(e => e.id === item.originalId);
+                                if (orig) setEditingExpense(orig);
+                              }}
+                              className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors border border-transparent hover:border-blue-200 cursor-pointer"
+                              title="Edit this expense entry"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                          )}
                           <button
                             onClick={() => setItemToDelete(item)}
                             className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors border border-transparent hover:border-rose-200 cursor-pointer"
@@ -767,6 +785,13 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({ onOpenAddExpense }) 
         isOpen={!!selectedAdvanceToAdjust}
         onClose={() => setSelectedAdvanceToAdjust(null)}
         advance={selectedAdvanceToAdjust}
+      />
+
+      {/* Edit Expense Modal */}
+      <AddExpenseModal
+        isOpen={Boolean(editingExpense)}
+        onClose={() => setEditingExpense(null)}
+        expenseToEdit={editingExpense}
       />
     </div>
   );

@@ -65,6 +65,11 @@ import {
   settingsService,
   BusinessSettings
 } from '../services';
+import {
+  RolePermissionsMatrix,
+  PermissionActionMap,
+  DEFAULT_ROLE_PERMISSIONS_MATRIX
+} from '../services/userService';
 
 export interface CartItem {
   product: Product;
@@ -151,6 +156,8 @@ interface DairyContextType {
   rawMaterialMovements: RawMaterialMovement[];
   users: User[];
   rolePermissions: RolePermission[];
+  rolePermissionsMatrix: RolePermissionsMatrix;
+  hasPermission: (moduleKey: string, action: keyof PermissionActionMap) => boolean;
   categories: CategoryItem[];
   salesChannels: SalesChannel[];
   channelPrices: ProductChannelPrice[];
@@ -390,6 +397,15 @@ interface DairyContextType {
     referenceNumber?: string;
     date?: string;
   }) => Promise<Expense>;
+  updateExpense: (id: string, data: {
+    category: Expense['category'];
+    description: string;
+    amount: number;
+    paymentMethod: Payment['paymentMethod'];
+    paidTo: string;
+    referenceNumber?: string;
+    date?: string;
+  }) => Promise<Expense>;
   deleteExpense: (id: string) => Promise<void>;
   deleteVendorAdvance: (id: string) => Promise<void>;
   clearAllExpensesAndAdvances: () => Promise<void>;
@@ -471,6 +487,14 @@ interface DairyContextType {
     notes?: string;
   }) => Promise<boolean>;
   updateRawMaterialSafetyStock: (materialId: string, minStockThreshold: number) => Promise<void>;
+  updateRawMaterial: (materialId: string, data: {
+    name: string;
+    category?: string;
+    unit: string;
+    minStockThreshold: number;
+    costPerUnit?: number;
+    nameMr?: string;
+  }) => Promise<void>;
 
   updateUserStatus: (userId: string, status: 'active' | 'inactive' | 'invited') => Promise<void>;
   updateUserRole: (userId: string, role: InternalRole) => Promise<void>;
@@ -489,6 +513,18 @@ interface DairyContextType {
     creditLimit?: number;
     salesChannelId?: string;
   }) => Promise<Retailer>;
+  updateCustomer: (customerId: string, data: {
+    businessName: string;
+    ownerName: string;
+    mobile: string;
+    email?: string;
+    address: string;
+    area?: string;
+    gstin?: string;
+    creditLimit?: number;
+    salesChannelId?: string;
+    status?: 'active' | 'inactive';
+  }) => Promise<void>;
   deleteCustomer: (customerId: string, cascadeTransactions?: boolean) => Promise<void>;
 
   updateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
@@ -500,6 +536,21 @@ interface DairyContextType {
   bulkDispatchOrders: (orderIds: string[]) => Promise<{ dispatched_count?: number; skipped_count?: number; failed_count?: number }>;
   markInvoiceDelivered: (invoiceId: string) => Promise<void>;
   bulkDeliverInvoices: (invoiceIds: string[]) => Promise<{ delivered_count?: number; skipped_count?: number }>;
+  updateInvoice: (invoiceId: string, data: {
+    date: string;
+    dueDate: string;
+    notes?: string;
+    items: {
+      id?: string;
+      skuId?: string;
+      productId: string;
+      batchId?: string;
+      quantity: number;
+      rate: number;
+      taxPercent: number;
+      discount: number;
+    }[];
+  }) => Promise<void>;
   deleteInvoice: (invoiceId: string) => Promise<void>;
 
   // Delivery Unit & Driver Management Actions
@@ -665,6 +716,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [rawMaterialMovements, setRawMaterialMovements] = useState<RawMaterialMovement[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [rolePermissions, setRolePermissions] = useState<RolePermission[]>([]);
+  const [rolePermissionsMatrix, setRolePermissionsMatrix] = useState<RolePermissionsMatrix>(DEFAULT_ROLE_PERMISSIONS_MATRIX);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [salesChannels, setSalesChannels] = useState<SalesChannel[]>([]);
   const [channelPrices, setChannelPrices] = useState<ProductChannelPrice[]>([]);
@@ -813,6 +865,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           notifs,
           usrs,
           rPerms,
+          rMatrix,
           channels,
           prices,
           skuPrs,
@@ -843,6 +896,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           notificationService.fetchNotifications().catch(e => { console.warn('fetchNotifications failed', e); return []; }),
           userService.fetchUsers().catch(e => { console.warn('fetchUsers failed', e); return []; }),
           userService.fetchRolePermissions().catch(e => { console.warn('fetchRolePermissions failed', e); return []; }),
+          userService.fetchRolePermissionsMatrix().catch(e => { console.warn('fetchRolePermissionsMatrix failed', e); return DEFAULT_ROLE_PERMISSIONS_MATRIX; }),
           channelService.fetchSalesChannels().catch(e => { console.warn('fetchSalesChannels failed', e); return []; }),
           productService.fetchChannelPrices().catch(e => { console.warn('fetchChannelPrices failed', e); return []; }),
           productService.fetchSkuChannelPrices().catch(e => { console.warn('fetchSkuChannelPrices failed', e); return []; }),
@@ -875,6 +929,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setNotifications(notifs);
         setUsers(usrs);
         setRolePermissions(rPerms);
+        setRolePermissionsMatrix(rMatrix);
         setSalesChannels(channels);
         setChannelPrices(prices);
         setSkuChannelPrices(skuPrs);
@@ -1531,6 +1586,27 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  // Update Expense
+  const updateExpense = async (id: string, data: {
+    category: Expense['category'];
+    description: string;
+    amount: number;
+    paymentMethod: Payment['paymentMethod'];
+    paidTo: string;
+    referenceNumber?: string;
+    date?: string;
+  }): Promise<Expense> => {
+    try {
+      const updated = await expenseService.updateExpense(id, data);
+      setExpenses(prev => prev.map(e => (e.id === id ? updated : e)));
+      addToast('Expense entry updated successfully!', 'success');
+      return updated;
+    } catch (err: any) {
+      addToast(`Error updating expense: ${err.message}`, 'error');
+      throw err;
+    }
+  };
+
   // Delete Expense
   const deleteExpense = async (id: string): Promise<void> => {
     try {
@@ -1801,6 +1877,29 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const updateRawMaterial = async (materialId: string, data: {
+    name: string;
+    category?: string;
+    unit: string;
+    minStockThreshold: number;
+    costPerUnit?: number;
+    nameMr?: string;
+  }) => {
+    try {
+      await rawMaterialService.updateRawMaterial(materialId, data);
+      const [rms, rmMovs] = await Promise.all([
+        rawMaterialService.fetchRawMaterials(),
+        rawMaterialService.fetchRawMaterialMovements(),
+      ]);
+      setRawMaterials(rms);
+      setRawMaterialMovements(rmMovs);
+      addToast(`Raw material "${data.name}" updated successfully!`, 'success');
+    } catch (err: any) {
+      addToast(`Failed to update raw material: ${err.message}`, 'error');
+      throw err;
+    }
+  };
+
   // User & Roles Management
   const updateUserStatus = async (userId: string, status: 'active' | 'inactive' | 'invited') => {
     try {
@@ -1866,12 +1965,23 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const hasPermission = useCallback((moduleKey: string, action: keyof PermissionActionMap): boolean => {
+    if (rolePermissionsMatrix && rolePermissionsMatrix[internalRole]?.[moduleKey]) {
+      return Boolean(rolePermissionsMatrix[internalRole][moduleKey][action]);
+    }
+    return internalRole === 'admin';
+  }, [rolePermissionsMatrix, internalRole]);
+
   const saveRolePermissions = async (
     role: InternalRole,
     permissions: Record<string, { view: boolean; create: boolean; edit: boolean; delete: boolean }>
   ) => {
     try {
       await userService.saveRolePermissions(role, permissions);
+      setRolePermissionsMatrix(prev => ({
+        ...prev,
+        [role]: JSON.parse(JSON.stringify(permissions)),
+      }));
       addToast(`Role permissions for ${role.replace('_', ' ')} saved successfully!`, 'success');
     } catch (err: any) {
       addToast(`Failed to save role permissions: ${err.message}`, 'error');
@@ -2224,6 +2334,29 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const updateCustomer = async (customerId: string, data: {
+    businessName: string;
+    ownerName: string;
+    mobile: string;
+    email?: string;
+    address: string;
+    area?: string;
+    gstin?: string;
+    creditLimit?: number;
+    salesChannelId?: string;
+    status?: 'active' | 'inactive';
+  }) => {
+    try {
+      await customerService.updateCustomer(customerId, data);
+      const updatedCusts = await customerService.fetchCustomers();
+      setRetailers(updatedCusts);
+      addToast(`Customer "${data.businessName}" updated successfully!`, 'success');
+    } catch (err: any) {
+      addToast(`Failed to update customer: ${err.message}`, 'error');
+      throw err;
+    }
+  };
+
   const deleteCustomer = async (customerId: string, cascadeTransactions = false) => {
     try {
       await customerService.deleteCustomer(customerId, cascadeTransactions);
@@ -2329,6 +2462,38 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return res;
     } catch (err: any) {
       addToast(`Failed to bulk deliver invoices: ${err.message}`, 'error');
+      throw err;
+    }
+  };
+
+  const updateInvoice = async (invoiceId: string, data: {
+    date: string;
+    dueDate: string;
+    notes?: string;
+    items: {
+      id?: string;
+      skuId?: string;
+      productId: string;
+      batchId?: string;
+      quantity: number;
+      rate: number;
+      taxPercent: number;
+      discount: number;
+    }[];
+  }) => {
+    try {
+      await invoiceService.updateInvoice(invoiceId, data);
+      const [updatedInvoices, updatedLedger, updatedRetailers] = await Promise.all([
+        invoiceService.fetchInvoices(),
+        ledgerService.fetchLedger(),
+        customerService.fetchCustomers(),
+      ]);
+      setInvoices(updatedInvoices);
+      setLedger(updatedLedger);
+      setRetailers(updatedRetailers);
+      addToast('Invoice updated successfully!', 'success');
+    } catch (err: any) {
+      addToast(`Failed to update invoice: ${err.message}`, 'error');
       throw err;
     }
   };
@@ -3164,6 +3329,8 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         rawMaterialMovements,
         users,
         rolePermissions,
+        rolePermissionsMatrix,
+        hasPermission,
         categories,
         salesChannels,
         channelPrices,
@@ -3212,6 +3379,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         recordPayment,
         recordCustomerPaymentWithAllocations,
         addExpense,
+        updateExpense,
         deleteExpense,
         deleteVendorAdvance,
         clearAllExpensesAndAdvances,
@@ -3228,12 +3396,14 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         addRawMaterialPurchase,
         recordRawMaterialUsage,
         updateRawMaterialSafetyStock,
+        updateRawMaterial,
         updateUserStatus,
         updateUserRole,
         updateEmployee,
         deleteEmployee,
         saveRolePermissions,
         registerRetailer,
+        updateCustomer,
         deleteCustomer,
         updateOrderStatus,
         confirmOrder,
@@ -3244,6 +3414,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         bulkDispatchOrders,
         markInvoiceDelivered,
         bulkDeliverInvoices,
+        updateInvoice,
         deleteInvoice,
 
         // Delivery Units & Trips
