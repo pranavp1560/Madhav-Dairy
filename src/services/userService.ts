@@ -13,7 +13,7 @@ export type RolePermissionsMatrix = Record<InternalRole, Record<string, Permissi
 export const DEFAULT_ROLE_PERMISSIONS_MATRIX: RolePermissionsMatrix = {
   admin: {
     production: { view: true, create: true, edit: true, delete: true },
-    batches: { view: true, create: true, edit: true, delete: false },
+    batches: { view: true, create: true, edit: true, delete: true },
     inventory: { view: true, create: true, edit: true, delete: true },
     raw_materials: { view: true, create: true, edit: true, delete: true },
     orders: { view: true, create: true, edit: true, delete: true },
@@ -187,7 +187,7 @@ export const userService = {
       view: true,
       create: ['Production', 'Batches', 'Finished Goods', 'Raw Materials', 'Stock Movements', 'Orders', 'Invoices', 'Customers', 'Payments', 'Expenses', 'Users & Roles', 'Products Catalog'].includes(m),
       edit: ['Production', 'Batches', 'Finished Goods', 'Raw Materials', 'Orders', 'Invoices', 'Customers', 'Payments', 'Expenses', 'Expiry Management', 'Users & Roles', 'Products Catalog', 'Settings'].includes(m),
-      delete: ['Invoices', 'Orders', 'Raw Materials', 'Expenses', 'Customers', 'Users & Roles', 'Products Catalog'].includes(m),
+      delete: ['Batches', 'Invoices', 'Orders', 'Raw Materials', 'Expenses', 'Customers', 'Users & Roles', 'Products Catalog'].includes(m),
     }));
   },
 

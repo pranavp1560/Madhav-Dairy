@@ -900,5 +900,14 @@ export const orderService = {
       to_status: status,
       notes: `Status changed to ${status}`
     });
+  },
+
+  async deleteOrder(orderId: string): Promise<void> {
+    const { error } = await supabase.rpc('delete_sales_order', {
+      p_order_id: orderId,
+    });
+    if (error) {
+      throw new Error(error.message || 'Failed to delete order');
+    }
   }
 };

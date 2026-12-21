@@ -5,6 +5,7 @@ import { RawMaterialsView } from './RawMaterialsView';
 import { StockMovementsView } from './StockMovementsView';
 import { Batch } from '../../types/dairy';
 import { EditBatchModal } from './EditBatchModal';
+import { Modal } from '../common/Modal';
 import {
   Boxes,
   Package,
@@ -13,7 +14,9 @@ import {
   ChevronDown,
   Layers,
   AlertTriangle,
-  Edit2
+  Edit2,
+  Trash2,
+  AlertCircle
 } from 'lucide-react';
 
 interface InventoryViewProps {
@@ -25,11 +28,29 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   onSelectBatch,
   initialTab = 'finished',
 }) => {
-  const { products, batches } = useDairy();
+  const { products, batches, deleteProductionBatch, hasPermission } = useDairy();
+
+  const canEditBatch = hasPermission('batches', 'edit');
+  const canDeleteBatch = hasPermission('batches', 'delete');
 
   const [activeTab, setActiveTab] = useState<'finished' | 'raw' | 'movements'>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [editingBatch, setEditingBatch] = useState<Batch | null>(null);
+  const [batchToDelete, setBatchToDelete] = useState<Batch | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const handleConfirmDeleteBatch = async () => {
+    if (!batchToDelete) return;
+    setIsDeleting(true);
+    try {
+      await deleteProductionBatch(batchToDelete.id);
+      setBatchToDelete(null);
+    } catch {
+      // toast handled in context
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   // Finished Goods Calculations
   const totalAvailableQty = batches.reduce((acc, b) => acc + b.availableQty, 0);
@@ -183,20 +204,31 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              onClick={() => setEditingBatch(b)}
-                              className="px-2 py-1 rounded bg-slate-100 hover:bg-amber-50 hover:text-amber-700 text-slate-700 font-medium text-xs transition-colors inline-flex items-center gap-1"
-                              title="Edit Batch"
-                            >
-                              <Edit2 className="w-3 h-3" />
-                              <span>Edit</span>
-                            </button>
+                            {canEditBatch && (
+                              <button
+                                onClick={() => setEditingBatch(b)}
+                                className="px-2 py-1 rounded bg-slate-100 hover:bg-amber-50 hover:text-amber-700 text-slate-700 font-medium text-xs transition-colors inline-flex items-center gap-1"
+                                title="Edit Batch"
+                              >
+                                <Edit2 className="w-3 h-3" />
+                                <span>Edit</span>
+                              </button>
+                            )}
                             <button
                               onClick={() => onSelectBatch(b.id)}
                               className="px-2.5 py-1 rounded bg-slate-100 hover:bg-blue-50 hover:text-blue-600 text-slate-700 font-medium text-xs transition-colors"
                             >
                               Trace &rarr;
                             </button>
+                            {canDeleteBatch && (
+                              <button
+                                onClick={() => setBatchToDelete(b)}
+                                className="p-1.5 rounded bg-slate-100 hover:bg-red-50 hover:text-red-600 text-slate-600 transition-colors"
+                                title="Delete Batch (RBAC Managed)"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -214,6 +246,54 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         onClose={() => setEditingBatch(null)}
         batch={editingBatch}
       />
+
+      {batchToDelete && (
+        <Modal
+          isOpen={Boolean(batchToDelete)}
+          onClose={() => !isDeleting && setBatchToDelete(null)}
+          title="Delete Production Batch"
+          subtitle={`Are you sure you want to permanently delete Batch #${batchToDelete.batchNumber}?`}
+          maxWidth="md"
+        >
+          <div className="space-y-4 text-xs">
+            <div className="p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-red-900">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-xs text-red-800">Permanent Batch Removal</p>
+                <p className="text-[11px] text-red-700 mt-0.5">
+                  This permanently deletes Batch #{batchToDelete.batchNumber} ({batchToDelete.productName}) along with its cold storage stock and inventory logs.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setBatchToDelete(null)}
+                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={handleConfirmDeleteBatch}
+                className="px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5"
+              >
+                {isDeleting ? (
+                  <span>Deleting...</span>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Confirm Delete Batch</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };

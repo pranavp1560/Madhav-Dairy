@@ -357,6 +357,8 @@ interface DairyContextType {
     }[];
   }) => Promise<void>;
 
+  deleteProductionBatch: (batchId: string) => Promise<void>;
+
   createInvoice: (data: {
     retailerId: string;
     items: {
@@ -528,6 +530,7 @@ interface DairyContextType {
   deleteCustomer: (customerId: string, cascadeTransactions?: boolean) => Promise<void>;
 
   updateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
+  deleteOrder: (orderId: string) => Promise<void>;
   confirmOrder: (orderId: string, itemBatches?: Record<string, string>) => Promise<void>;
   generateInvoiceForOrder: (orderId: string) => Promise<{ invoiceId?: string; invoiceNumber?: string }>;
   bulkGenerateInvoices: (orderIds: string[]) => Promise<{ generated_count?: number; skipped_count?: number; failed_count?: number }>;
@@ -1463,6 +1466,31 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       addToast('Batch & SKU distribution updated successfully!', 'success');
     } catch (err: any) {
       addToast(`Error updating batch distribution: ${err.message}`, 'error');
+      throw err;
+    }
+  };
+
+  const deleteProductionBatch = async (batchId: string): Promise<void> => {
+    try {
+      await inventoryService.deleteBatch(batchId);
+      setBatches(prev => prev.filter(b => b.id !== batchId));
+      if (selectedBatchId === batchId) {
+        setSelectedBatchId(null);
+      }
+      try {
+        const [movs, ordList] = await Promise.all([
+          inventoryService.fetchStockMovements(),
+          orderService.fetchOrders(),
+        ]);
+        setStockMovements(movs);
+        setOrders(ordList);
+        await refreshExpiryData();
+      } catch (refreshErr) {
+        console.warn('Partial refresh failure after batch delete:', refreshErr);
+      }
+      addToast('Batch deleted successfully!', 'success');
+    } catch (err: any) {
+      addToast(`Failed to delete batch: ${err.message}`, 'error');
       throw err;
     }
   };
@@ -2797,6 +2825,20 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const deleteOrder = async (orderId: string): Promise<void> => {
+    try {
+      await orderService.deleteOrder(orderId);
+      setOrders(prev => prev.filter(o => o.id !== orderId));
+      if (selectedOrderId === orderId) {
+        setSelectedOrderId(null);
+      }
+      addToast('Order deleted successfully!', 'success');
+    } catch (err: any) {
+      addToast(`Failed to delete order: ${err.message}`, 'error');
+      throw err;
+    }
+  };
+
   // Direct Customers Management
   const refreshDirectCustomers = async () => {
     try {
@@ -3375,6 +3417,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         createProductionBatch,
         updateProductionBatch,
         updateProductionBatchDistribution,
+        deleteProductionBatch,
         createInvoice,
         recordPayment,
         recordCustomerPaymentWithAllocations,
@@ -3406,6 +3449,7 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updateCustomer,
         deleteCustomer,
         updateOrderStatus,
+        deleteOrder,
         confirmOrder,
         generateInvoiceForOrder,
         bulkGenerateInvoices,

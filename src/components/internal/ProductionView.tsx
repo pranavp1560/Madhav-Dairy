@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useDairy } from '../../context/DairyContext';
 import { StatusBadge } from '../ui/StatusBadge';
 import { Button } from '../ui/Button';
+import { Modal } from '../common/Modal';
 import { Batch } from '../../types/dairy';
 import { EditBatchModal } from './EditBatchModal';
 import {
@@ -14,7 +15,9 @@ import {
   Eye,
   CheckCircle2,
   Clock,
-  Edit2
+  Edit2,
+  Trash2,
+  AlertCircle
 } from 'lucide-react';
 
 interface ProductionViewProps {
@@ -26,12 +29,30 @@ export const ProductionView: React.FC<ProductionViewProps> = ({
   onOpenCreateBatch,
   onSelectBatch,
 }) => {
-  const { batches, products } = useDairy();
+  const { batches, products, deleteProductionBatch, hasPermission } = useDairy();
+
+  const canEditBatch = hasPermission('batches', 'edit');
+  const canDeleteBatch = hasPermission('batches', 'delete');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProduct, setSelectedProduct] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all');
   const [editingBatch, setEditingBatch] = useState<Batch | null>(null);
+  const [batchToDelete, setBatchToDelete] = useState<Batch | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const handleConfirmDeleteBatch = async () => {
+    if (!batchToDelete) return;
+    setIsDeleting(true);
+    try {
+      await deleteProductionBatch(batchToDelete.id);
+      setBatchToDelete(null);
+    } catch {
+      // toast handled in context
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   const filteredBatches = batches.filter(b => {
     const matchesSearch =
@@ -178,14 +199,16 @@ export const ProductionView: React.FC<ProductionViewProps> = ({
                   </td>
                   <td className="py-3 px-4 text-right">
                     <div className="flex items-center justify-end gap-1.5">
-                      <button
-                        onClick={() => setEditingBatch(b)}
-                        className="px-2.5 py-1 rounded bg-slate-100 hover:bg-amber-50 hover:text-amber-700 text-slate-700 font-medium text-xs transition-colors inline-flex items-center gap-1"
-                        title="Edit Batch Details"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                        <span>Edit</span>
-                      </button>
+                      {canEditBatch && (
+                        <button
+                          onClick={() => setEditingBatch(b)}
+                          className="px-2.5 py-1 rounded bg-slate-100 hover:bg-amber-50 hover:text-amber-700 text-slate-700 font-medium text-xs transition-colors inline-flex items-center gap-1"
+                          title="Edit Batch Details"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                      )}
                       <button
                         onClick={() => onSelectBatch(b.id)}
                         className="px-2.5 py-1 rounded bg-slate-100 hover:bg-blue-50 hover:text-blue-600 text-slate-700 font-medium text-xs transition-colors inline-flex items-center gap-1"
@@ -193,6 +216,15 @@ export const ProductionView: React.FC<ProductionViewProps> = ({
                         <Eye className="w-3.5 h-3.5" />
                         <span>Trace</span>
                       </button>
+                      {canDeleteBatch && (
+                        <button
+                          onClick={() => setBatchToDelete(b)}
+                          className="p-1.5 rounded bg-slate-100 hover:bg-red-50 hover:text-red-600 text-slate-600 transition-colors"
+                          title="Delete Batch (RBAC Managed)"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -207,6 +239,73 @@ export const ProductionView: React.FC<ProductionViewProps> = ({
         onClose={() => setEditingBatch(null)}
         batch={editingBatch}
       />
+
+      {batchToDelete && (
+        <Modal
+          isOpen={Boolean(batchToDelete)}
+          onClose={() => !isDeleting && setBatchToDelete(null)}
+          title="Delete Production Batch"
+          subtitle={`Are you sure you want to permanently delete Batch #${batchToDelete.batchNumber}?`}
+          maxWidth="md"
+        >
+          <div className="space-y-4 text-xs">
+            <div className="p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-red-900">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-xs text-red-800">Permanent Batch Removal</p>
+                <p className="text-[11px] text-red-700 mt-0.5">
+                  This will remove Batch #{batchToDelete.batchNumber} ({batchToDelete.productName}) along with its batch stock and inventory transaction records. Batches linked to existing invoices cannot be deleted.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Batch Number:</span>
+                <span className="font-bold font-mono text-slate-900">{batchToDelete.batchNumber}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Product / Pack:</span>
+                <span className="font-semibold text-slate-800">{batchToDelete.productName} ({batchToDelete.variantName || batchToDelete.unit})</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Produced / Available:</span>
+                <span className="font-bold font-mono text-slate-900">{batchToDelete.producedQty} / {batchToDelete.availableQty} {batchToDelete.unit}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Expiry Date:</span>
+                <span className="font-mono text-slate-700">{batchToDelete.expiryDate}</span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setBatchToDelete(null)}
+                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={handleConfirmDeleteBatch}
+                className="px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5"
+              >
+                {isDeleting ? (
+                  <span>Deleting...</span>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Confirm Delete Batch</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };

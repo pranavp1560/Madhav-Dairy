@@ -15,7 +15,8 @@ import {
   Store,
   CheckCircle2,
   PackageCheck,
-  Edit2
+  Edit2,
+  Trash2
 } from 'lucide-react';
 
 interface BatchDetailModalProps {
@@ -24,8 +25,13 @@ interface BatchDetailModalProps {
 }
 
 export const BatchDetailModal: React.FC<BatchDetailModalProps> = ({ batchId, onClose }) => {
-  const { batches, stockMovements, invoices, retailers } = useDairy();
+  const { batches, stockMovements, invoices, retailers, deleteProductionBatch, hasPermission } = useDairy();
   const [isEditing, setIsEditing] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const canEditBatch = hasPermission('batches', 'edit');
+  const canDeleteBatch = hasPermission('batches', 'delete');
 
   if (!batchId) return null;
 
@@ -87,17 +93,72 @@ export const BatchDetailModal: React.FC<BatchDetailModalProps> = ({ batchId, onC
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setIsEditing(true)}
-                className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 font-bold text-xs transition-colors shadow-2xs flex items-center gap-1.5"
-                title="Edit batch date, status, stock & notes"
-              >
-                <Edit2 className="w-3.5 h-3.5 text-blue-600" />
-                <span>Edit Batch</span>
-              </button>
+              {canEditBatch && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(true)}
+                  className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 font-bold text-xs transition-colors shadow-2xs flex items-center gap-1.5"
+                  title="Edit batch date, status, stock & notes"
+                >
+                  <Edit2 className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Edit Batch</span>
+                </button>
+              )}
+
+              {canDeleteBatch && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmingDelete(true)}
+                  className="px-3 py-2 rounded-xl bg-white hover:bg-red-50 text-red-700 border border-red-200 font-bold text-xs transition-colors shadow-2xs flex items-center gap-1.5"
+                  title="Delete Batch (RBAC Managed)"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-red-600" />
+                  <span>Delete</span>
+                </button>
+              )}
             </div>
           </div>
+
+          {confirmingDelete && (
+            <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-red-900">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                <span className="text-xs font-semibold">
+                  Permanently delete Batch #{batch.batchNumber}? Invoiced batches cannot be deleted.
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={() => setConfirmingDelete(false)}
+                  className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={async () => {
+                    setIsDeleting(true);
+                    try {
+                      await deleteProductionBatch(batch.id);
+                      setConfirmingDelete(false);
+                      onClose();
+                    } catch {
+                      // toast handled in context
+                    } finally {
+                      setIsDeleting(false);
+                    }
+                  }}
+                  className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 disabled:opacity-50"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>{isDeleting ? 'Deleting...' : 'Confirm Delete'}</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Traceability Metrics Cards */}

@@ -619,5 +619,14 @@ export const inventoryService = {
         });
       }
     }
+  },
+
+  async deleteBatch(batchId: string): Promise<void> {
+    const { error } = await supabase.rpc('delete_production_batch', {
+      p_batch_id: batchId,
+    });
+    if (error) {
+      throw new Error(error.message || 'Failed to delete batch');
+    }
   }
 };

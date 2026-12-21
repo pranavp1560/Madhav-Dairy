@@ -3,13 +3,14 @@ import { useDairy } from '../../context/DairyContext';
 import { StatusBadge } from '../ui/StatusBadge';
 import { Button } from '../ui/Button';
 import { Drawer } from '../ui/Drawer';
+import { Modal } from '../common/Modal';
 import { OrderBatchConfirmModal } from './OrderBatchConfirmModal';
 import { Order, OrderStatus } from '../../types/dairy';
 import { 
   ShoppingCart, Search, Filter, ArrowRight, Eye, Calendar, MapPin, 
   Truck, Plus, Pencil, CheckCircle2, FileText, CheckSquare, Square, AlertCircle, Clock,
   CalendarDays, Sparkles, X, ChevronDown, Check, RefreshCw, XCircle, ChevronRight,
-  TrendingUp, AlertTriangle, User
+  TrendingUp, AlertTriangle, User, Trash2
 } from 'lucide-react';
 import { 
   getTodayDateString, 
@@ -38,6 +39,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ onSelectRetailer }) => {
     bulkGenerateInvoices,
     bulkConfirmOrders, 
     bulkDispatchOrders,
+    deleteOrder,
+    hasPermission,
     setInternalView,
     setSelectedInvoiceId,
     selectedOrderId,
@@ -46,6 +49,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ onSelectRetailer }) => {
     ordersDateFilter,
     setOrdersDateFilter,
   } = useDairy();
+
+  const canEditOrder = hasPermission('orders', 'edit');
+  const canDeleteOrder = hasPermission('orders', 'delete');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRetailer, setSelectedRetailer] = useState('all');
@@ -56,6 +62,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ onSelectRetailer }) => {
   );
   const [viewingOrder, setViewingOrder] = useState<Order | null>(null);
   const [batchConfirmingOrder, setBatchConfirmingOrder] = useState<Order | null>(null);
+  const [orderToDelete, setOrderToDelete] = useState<Order | null>(null);
+  const [isDeletingOrder, setIsDeletingOrder] = useState(false);
 
   // Bulk selection & operation states
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
@@ -925,8 +933,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ onSelectRetailer }) => {
                             Details
                           </button>
 
-                          {/* Edit button allowed only if not dispatched */}
-                          {order.status !== 'dispatched' && order.status !== 'cancelled' && (
+                          {/* Edit button allowed only if not dispatched & user holds permission */}
+                          {canEditOrder && order.status !== 'dispatched' && order.status !== 'cancelled' && (
                             <button
                               onClick={() => handleOpenEditOrder(order)}
                               className="px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 text-[11px] font-medium transition-colors inline-flex items-center gap-1"
@@ -987,6 +995,17 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ onSelectRetailer }) => {
                             >
                               <FileText className="w-3 h-3" />
                               <span>{order.invoiceNumber || 'View Invoice'}</span>
+                            </button>
+                          )}
+
+                          {/* Delete Order (RBAC Managed) */}
+                          {canDeleteOrder && (
+                            <button
+                              onClick={() => setOrderToDelete(order)}
+                              className="p-1.5 rounded bg-slate-100 hover:bg-red-50 hover:text-red-600 text-slate-600 transition-colors"
+                              title={order.invoiceId ? `Delete linked invoice ${order.invoiceNumber || ''} first` : 'Delete Order (RBAC Managed)'}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           )}
                         </div>
@@ -1195,7 +1214,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ onSelectRetailer }) => {
                 >
                   Close Drawer
                 </Button>
-                {viewingOrder.status !== 'dispatched' && viewingOrder.status !== 'cancelled' && (
+                {canEditOrder && viewingOrder.status !== 'dispatched' && viewingOrder.status !== 'cancelled' && (
                   <Button
                     variant="secondary"
                     size="sm"
@@ -1207,6 +1226,16 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ onSelectRetailer }) => {
                     }}
                   >
                     Edit Order
+                  </Button>
+                )}
+                {canDeleteOrder && (
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    icon={<Trash2 className="w-3.5 h-3.5" />}
+                    onClick={() => setOrderToDelete(viewingOrder)}
+                  >
+                    Delete Order
                   </Button>
                 )}
               </div>
@@ -1259,6 +1288,103 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ onSelectRetailer }) => {
           }
         }}
       />
+
+      {/* Delete Order Confirmation Modal (RBAC Managed) */}
+      {orderToDelete && (
+        <Modal
+          isOpen={Boolean(orderToDelete)}
+          onClose={() => !isDeletingOrder && setOrderToDelete(null)}
+          title="Delete Sales Order"
+          subtitle={`Are you sure you want to permanently delete Order ${orderToDelete.orderNumber}?`}
+          maxWidth="md"
+        >
+          <div className="space-y-4 text-xs">
+            <div className="p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-red-900">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-xs text-red-800">Permanent Order Deletion</p>
+                <p className="text-[11px] text-red-700 mt-0.5">
+                  This permanently deletes Order {orderToDelete.orderNumber} for{' '}
+                  <span className="font-semibold">{orderToDelete.retailerName}</span> (₹
+                  {orderToDelete.totalAmount.toLocaleString('en-IN')}) along with its line items and status history.
+                </p>
+              </div>
+            </div>
+
+            {orderToDelete.invoiceId && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2 text-amber-900">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="text-[11px]">
+                  <span className="font-bold block">Linked Invoice Found ({orderToDelete.invoiceNumber || 'Invoice'})</span>
+                  <span>
+                    Please delete the linked invoice first from Invoices &amp; Billing before deleting this order.
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Order Number:</span>
+                <span className="font-bold font-mono text-slate-900">{orderToDelete.orderNumber}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Customer:</span>
+                <span className="font-semibold text-slate-800">{orderToDelete.retailerName}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Amount:</span>
+                <span className="font-bold font-mono text-slate-900">₹{orderToDelete.totalAmount.toLocaleString('en-IN')}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Status:</span>
+                <span className="capitalize font-semibold text-slate-700">{orderToDelete.status}</span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                disabled={isDeletingOrder}
+                onClick={() => setOrderToDelete(null)}
+                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingOrder || Boolean(orderToDelete.invoiceId)}
+                onClick={async () => {
+                  setIsDeletingOrder(true);
+                  try {
+                    const targetId = orderToDelete.id;
+                    await deleteOrder(targetId);
+                    setSelectedOrderIds(prev => prev.filter(id => id !== targetId));
+                    if (viewingOrder?.id === targetId) {
+                      setViewingOrder(null);
+                    }
+                    setOrderToDelete(null);
+                  } catch {
+                    // toast handled in context
+                  } finally {
+                    setIsDeletingOrder(false);
+                  }
+                }}
+                className="px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5"
+              >
+                {isDeletingOrder ? (
+                  <span>Deleting...</span>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Confirm Delete Order</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };

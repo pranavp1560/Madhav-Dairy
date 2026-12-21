@@ -30,7 +30,7 @@ interface ModuleConfig {
 const SYSTEM_MODULES: ModuleConfig[] = [
   // Operations
   { key: 'production', name: 'Production Runs', category: 'Operations', description: 'Batch processing, recipes, yield calculations & logs' },
-  { key: 'batches', name: 'Batch Tracking', category: 'Operations', description: 'Batch numbers, QA inspections, shelf life calculation' },
+  { key: 'batches', name: 'Batch Tracking', category: 'Operations', description: 'Batch numbers, QA inspections, shelf life calculation, edit & delete batches' },
   { key: 'dashboard', name: 'Operations Dashboard', category: 'Operations', description: 'High-level KPIs, inventory and sales summary metrics' },
 
   // Inventory & Quality
@@ -39,7 +39,7 @@ const SYSTEM_MODULES: ModuleConfig[] = [
   { key: 'expiry', name: 'Expiry Radar & Surveillance', category: 'Inventory & Quality', description: 'Expiry alert thresholds, customer tracking, batch surveillance' },
 
   // Sales & Finance
-  { key: 'orders', name: 'Orders Management', category: 'Sales & Finance', description: 'Retailer orders, dispatch scheduling, batch allocation' },
+  { key: 'orders', name: 'Orders Management', category: 'Sales & Finance', description: 'Retailer & direct orders, dispatch scheduling, batch allocation, edit & delete orders' },
   { key: 'invoices', name: 'Invoices & Billing', category: 'Sales & Finance', description: 'Tax invoices, delivery notes, GST summaries, edit & delete invoices' },
   { key: 'customers', name: 'Customers (Retail & Direct)', category: 'Sales & Finance', description: 'Retailer & direct customer directory, edit profiles, credit limits' },
   { key: 'payments', name: 'Payment Entries', category: 'Sales & Finance', description: 'Collection entries, multi-invoice payment allocation' },
