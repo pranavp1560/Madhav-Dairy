@@ -302,10 +302,10 @@ interface DairyContextType {
     nameHi?: string;
     categoryName?: string;
     categoryId?: string;
-    packSize: string;
-    unit: string;
-    mrp: number;
-    sellingPrice: number;
+    packSize?: string;
+    unit?: string;
+    mrp?: number;
+    sellingPrice?: number;
     shelfLifeDays: number;
     description?: string;
     minStockThreshold?: number;
@@ -313,6 +313,21 @@ interface DairyContextType {
       channelId: string;
       standardPrice: number;
       minimumPrice: number;
+    }[];
+    skus?: {
+      skuCode?: string;
+      variantName?: string;
+      packSize: string;
+      unit: string;
+      quantity?: number;
+      mrp: number;
+      sellingPrice: number;
+      isDefault?: boolean;
+      channelPrices?: {
+        channelId: string;
+        standardPrice: number;
+        minimumPrice: number;
+      }[];
     }[];
   }) => Promise<Product>;
 
@@ -1294,10 +1309,10 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     nameHi?: string;
     categoryName?: string;
     categoryId?: string;
-    packSize: string;
-    unit: string;
-    mrp: number;
-    sellingPrice: number;
+    packSize?: string;
+    unit?: string;
+    mrp?: number;
+    sellingPrice?: number;
     shelfLifeDays: number;
     description?: string;
     minStockThreshold?: number;
@@ -1305,6 +1320,21 @@ export const DairyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       channelId: string;
       standardPrice: number;
       minimumPrice: number;
+    }[];
+    skus?: {
+      skuCode?: string;
+      variantName?: string;
+      packSize: string;
+      unit: string;
+      quantity?: number;
+      mrp: number;
+      sellingPrice: number;
+      isDefault?: boolean;
+      channelPrices?: {
+        channelId: string;
+        standardPrice: number;
+        minimumPrice: number;
+      }[];
     }[];
   }): Promise<Product> => {
     try {

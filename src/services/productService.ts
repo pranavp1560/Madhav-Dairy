@@ -505,10 +505,10 @@ export const productService = {
     nameHi?: string;
     categoryName?: string;
     categoryId?: string;
-    packSize: string;
-    unit: string;
-    mrp: number;
-    sellingPrice: number;
+    packSize?: string;
+    unit?: string;
+    mrp?: number;
+    sellingPrice?: number;
     shelfLifeDays: number;
     description?: string;
     minStockThreshold?: number;
@@ -516,6 +516,21 @@ export const productService = {
       channelId: string;
       standardPrice: number;
       minimumPrice: number;
+    }[];
+    skus?: {
+      skuCode?: string;
+      variantName?: string;
+      packSize: string;
+      unit: string;
+      quantity?: number;
+      mrp: number;
+      sellingPrice: number;
+      isDefault?: boolean;
+      channelPrices?: {
+        channelId: string;
+        standardPrice: number;
+        minimumPrice: number;
+      }[];
     }[];
   }): Promise<Product> {
     let categoryId = data.categoryId;
@@ -541,6 +556,95 @@ export const productService = {
 
     const orgId = await getEffectiveOrgId();
 
+    const prodPrefix =
+      data.name
+        .replace(/[^A-Za-z0-9]/g, '')
+        .slice(0, 4)
+        .toUpperCase() || 'SKU';
+
+    // Normalize single-SKU legacy arguments vs explicit multi-SKU list
+    const rawSkus =
+      data.skus && data.skus.length > 0
+        ? data.skus
+        : [
+            {
+              packSize: data.packSize || '500 gm',
+              variantName: data.packSize || '500 gm',
+              unit: data.unit || 'pack',
+              mrp: Number(data.mrp ?? 0),
+              sellingPrice: Number(data.sellingPrice ?? 0),
+              isDefault: true,
+              channelPrices: data.channelPrices,
+            },
+          ];
+
+    const hasDefaultFlag = rawSkus.some(s => s.isDefault);
+    const preparedSkus = rawSkus.map((s, idx) => {
+      const cleanPack = s.packSize.trim();
+      if (!cleanPack) {
+        throw new Error(`SKU #${idx + 1}: Pack size is required.`);
+      }
+      const cleanVariant = (s.variantName || cleanPack).trim();
+      const suffix =
+        cleanVariant
+          .replace(/[^A-Za-z0-9]/g, '')
+          .toUpperCase()
+          .slice(0, 8) || `V${idx + 1}`;
+      const generatedCode = `${prodPrefix}-${suffix}`;
+      const skuCode = (s.skuCode?.trim() || generatedCode).toUpperCase();
+      const unit = (s.unit || data.unit || 'pack').trim();
+      const mrp = Number(s.mrp);
+      const sellingPrice = Number(s.sellingPrice);
+      if (isNaN(mrp) || mrp < 0) {
+        throw new Error(`SKU "${cleanPack}": MRP must be 0 or greater.`);
+      }
+      if (isNaN(sellingPrice) || sellingPrice < 0) {
+        throw new Error(`SKU "${cleanPack}": Selling Price must be 0 or greater.`);
+      }
+
+      for (const cp of s.channelPrices || []) {
+        if (cp.minimumPrice > cp.standardPrice) {
+          throw new Error(
+            `SKU "${cleanPack}": Minimum Price (₹${cp.minimumPrice}) cannot exceed Standard Price (₹${cp.standardPrice}).`
+          );
+        }
+      }
+
+      return {
+        skuCode,
+        variantName: cleanVariant,
+        packSize: cleanPack,
+        unit,
+        quantity: s.quantity ?? 1,
+        mrp,
+        sellingPrice,
+        isDefault: hasDefaultFlag ? Boolean(s.isDefault) : idx === 0,
+        channelPrices: s.channelPrices,
+      };
+    });
+
+    // Check duplicate SKU codes within submission
+    const codeSet = new Set<string>();
+    for (const s of preparedSkus) {
+      if (codeSet.has(s.skuCode)) {
+        throw new Error(`Duplicate SKU Code "${s.skuCode}" in this product. Each SKU must have a unique code.`);
+      }
+      codeSet.add(s.skuCode);
+    }
+
+    // Check duplicate SKU codes against existing product_skus
+    const { data: existingSkuMatches } = await supabase
+      .from('product_skus')
+      .select('sku_code')
+      .in('sku_code', Array.from(codeSet));
+
+    if (existingSkuMatches && existingSkuMatches.length > 0) {
+      const taken = existingSkuMatches.map((m: any) => m.sku_code).join(', ');
+      throw new Error(`SKU Code(s) already exist: ${taken}. Please customize the SKU code(s).`);
+    }
+
+    const defaultPrepared = preparedSkus.find(s => s.isDefault) || preparedSkus[0];
+
     const { data: newProd, error: pErr } = await supabase
       .from('products')
       .insert({
@@ -550,8 +654,8 @@ export const productService = {
         name_mr: data.nameMr || null,
         name_hi: data.nameHi || null,
         description: data.description || '',
-        base_unit: data.unit || 'pack',
-        default_price: data.sellingPrice,
+        base_unit: defaultPrepared.unit || data.unit || 'pack',
+        default_price: defaultPrepared.sellingPrice,
         shelf_life_days: data.shelfLifeDays || 10,
         min_stock_threshold: data.minStockThreshold || 50,
         is_available: true,
@@ -562,49 +666,129 @@ export const productService = {
 
     if (pErr) throw pErr;
 
-    const skuCode = 'SKU-' + data.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() + '-' + Math.floor(100 + Math.random() * 900);
-
-    const { data: newSku, error: sErr } = await supabase
-      .from('product_skus')
-      .insert({
-        product_id: newProd.id,
-        sku_code: skuCode,
-        pack_size: data.packSize,
-        unit: data.unit,
-        mrp: data.mrp,
-        selling_price: data.sellingPrice,
-        is_default: true,
-        is_active: true,
-      })
-      .select()
-      .single();
-
-    if (sErr) throw sErr;
-
-    // Create channel pricing records:
-    // If specific channel prices provided, use those; otherwise generate defaults across active channels
     const { data: channels } = await supabase
       .from('sales_channels')
       .select('id, code, name')
       .eq('is_active', true);
 
-    const createdChannelPrices: ProductChannelPrice[] = [];
+    const createdSkus: ProductSku[] = [];
 
+    for (const skuInput of preparedSkus) {
+      const { data: newSku, error: sErr } = await supabase
+        .from('product_skus')
+        .insert({
+          product_id: newProd.id,
+          sku_code: skuInput.skuCode,
+          variant_name: skuInput.variantName,
+          pack_size: skuInput.packSize,
+          quantity: skuInput.quantity,
+          unit: skuInput.unit,
+          mrp: skuInput.mrp,
+          selling_price: skuInput.sellingPrice,
+          is_default: skuInput.isDefault,
+          is_active: true,
+        })
+        .select()
+        .single();
+
+      if (sErr) throw sErr;
+
+      const skuChannelPrices: SkuChannelPrice[] = [];
+      if (channels && channels.length > 0) {
+        const skuPricingRows = channels.map(ch => {
+          const custom = skuInput.channelPrices?.find(cp => cp.channelId === ch.id);
+          let stdPrice = skuInput.sellingPrice;
+          let minPrice = Math.round(skuInput.sellingPrice * 0.95);
+
+          if (custom) {
+            stdPrice = custom.standardPrice;
+            minPrice = custom.minimumPrice;
+          } else if (ch.code === 'WHOLESALE') {
+            stdPrice = Math.round(skuInput.sellingPrice * 0.90);
+            minPrice = Math.round(skuInput.sellingPrice * 0.85);
+          } else if (ch.code === 'RETAIL') {
+            stdPrice = skuInput.sellingPrice;
+            minPrice = Math.round(skuInput.sellingPrice * 0.93);
+          }
+
+          return {
+            organization_id: orgId,
+            sku_id: newSku.id,
+            channel_id: ch.id,
+            standard_price: stdPrice,
+            minimum_price: minPrice,
+            is_active: true,
+          };
+        });
+
+        const { data: insertedSkuPrices } = await supabase
+          .from('sku_channel_prices')
+          .insert(skuPricingRows)
+          .select(`
+            id,
+            channel_id,
+            standard_price,
+            minimum_price,
+            is_active,
+            sales_channels(id, name, code)
+          `);
+
+        if (insertedSkuPrices) {
+          insertedSkuPrices.forEach((ip: any) => {
+            skuChannelPrices.push({
+              id: ip.id,
+              skuId: newSku.id,
+              skuCode: newSku.sku_code,
+              variantName: newSku.variant_name || newSku.pack_size,
+              productId: newProd.id,
+              productName: newProd.name,
+              channelId: ip.channel_id,
+              channelName: ip.sales_channels?.name || 'Channel',
+              channelCode: ip.sales_channels?.code || '',
+              standardPrice: Number(ip.standard_price),
+              minimumPrice: Number(ip.minimum_price),
+              isActive: ip.is_active,
+            });
+          });
+        }
+      }
+
+      createdSkus.push({
+        id: newSku.id,
+        productId: newProd.id,
+        productName: newProd.name,
+        skuCode: newSku.sku_code,
+        variantName: newSku.variant_name || newSku.pack_size,
+        packSize: newSku.pack_size,
+        quantity: Number(newSku.quantity || 1),
+        unit: newSku.unit,
+        mrp: Number(newSku.mrp),
+        sellingPrice: Number(newSku.selling_price),
+        isDefault: newSku.is_default,
+        isActive: newSku.is_active,
+        channelPrices: skuChannelPrices,
+        channelCount: skuChannelPrices.length,
+        pricingStatus: skuChannelPrices.length > 0 ? 'configured' : 'not_configured',
+      });
+    }
+
+    // Create product-level channel pricing fallback from default SKU
+    const createdChannelPrices: ProductChannelPrice[] = [];
     if (channels && channels.length > 0) {
       const channelPricingRows = channels.map(ch => {
-        const custom = data.channelPrices?.find(cp => cp.channelId === ch.id);
-        let stdPrice = data.sellingPrice;
-        let minPrice = Math.round(data.sellingPrice * 0.95);
+        const custom = defaultPrepared.channelPrices?.find(cp => cp.channelId === ch.id);
+        let stdPrice = defaultPrepared.sellingPrice;
+        let minPrice = Math.round(defaultPrepared.sellingPrice * 0.95);
 
         if (custom) {
           stdPrice = custom.standardPrice;
           minPrice = custom.minimumPrice;
         } else if (ch.code === 'WHOLESALE') {
-          stdPrice = Math.round(data.sellingPrice * 0.90);
-          minPrice = Math.round(data.sellingPrice * 0.85);
+          stdPrice = Math.round(defaultPrepared.sellingPrice * 0.90);
+          minPrice = Math.round(defaultPrepared.sellingPrice * 0.85);
         } else if (ch.code === 'RETAIL') {
-          stdPrice = data.sellingPrice;
-          minPrice = Math.round(data.sellingPrice * 0.93);
+          stdPrice = defaultPrepared.sellingPrice;
+          minPrice = Math.round(defaultPrepared.sellingPrice * 0.93);
         }
 
         return {
@@ -653,26 +837,19 @@ export const productService = {
       nameMr: newProd.name_mr,
       nameHi: newProd.name_hi,
       category: (data.categoryName || 'Fresh Milk & Curd') as ProductCategory,
-      unit: `${data.packSize} ${data.unit}`,
-      mrp: data.mrp,
-      defaultPrice: data.sellingPrice,
+      unit: `${defaultPrepared.packSize} ${defaultPrepared.unit}`,
+      mrp: defaultPrepared.mrp,
+      defaultPrice: defaultPrepared.sellingPrice,
       shelfLifeDays: newProd.shelf_life_days,
       description: newProd.description || '',
       isAvailable: true,
+      isActive: true,
       minStockThreshold: newProd.min_stock_threshold,
       channelPrices: createdChannelPrices,
       channelCount: createdChannelPrices.length,
       pricingStatus: createdChannelPrices.length > 0 ? 'configured' : 'not_configured',
-      skus: [
-        {
-          id: newSku.id,
-          skuCode: newSku.sku_code,
-          packSize: newSku.pack_size,
-          mrp: Number(newSku.mrp),
-          sellingPrice: Number(newSku.selling_price),
-          isDefault: true,
-        },
-      ],
+      skus: createdSkus,
+      skuCount: createdSkus.length,
     };
   },
 
